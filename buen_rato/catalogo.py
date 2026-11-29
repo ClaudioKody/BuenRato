@@ -1,5 +1,5 @@
 """Catalogo con datos de ejemplo y busqueda/filtros/Top 10 (historia 2)."""
-from .contenido import Pelicula, Serie, Libro, Comic
+from .contenido import Pelicula, Serie, Libro, Comic, norm
 from .puntajes import Fuente_puntaje, Puntaje_externo
 
 FUENTES = {
@@ -22,6 +22,23 @@ class Catalogo:
             f = FUENTES[nombre]; self._pid += 1
             contenido.puntajes_externos.append(Puntaje_externo(self._pid, f, f.normalizar_puntaje(valor), 1000))
         self.titulos.append(contenido); return contenido
+
+    def agregar_item(self, contenido):
+        """Agrega un titulo ya armado (catalogo en vivo). Evita duplicados por id y por titulo."""
+        if self.por_id(contenido.id_contenido) or any(norm(t.titulo) == norm(contenido.titulo) and t.tipo == contenido.tipo for t in self.titulos):
+            return False
+        self.titulos.append(contenido); return True
+
+    def generos(self):
+        """[{'valor': 'ciencia ficcion', 'nombre': 'ciencia ficción', 'cantidad': 12}] ordenado por cantidad."""
+        g = {}
+        for t in self.titulos:
+            k = norm(t.genero)
+            if not k: continue
+            d = g.setdefault(k, {"valor": k, "nombre": t.genero, "cantidad": 0})
+            d["cantidad"] += 1
+            if d["nombre"].isascii() and not t.genero.isascii(): d["nombre"] = t.genero
+        return sorted(g.values(), key=lambda x: -x["cantidad"])
 
     def por_id(self, id_contenido):
         return next((t for t in self.titulos if t.id_contenido == id_contenido), None)
@@ -51,8 +68,8 @@ class Catalogo:
     def buscar(self, texto="", genero=None, anio_desde=None, puntaje_min=None, tipo=None):
         res = []
         for t in self.titulos:
-            if texto and texto.lower() not in t.titulo.lower(): continue
-            if genero and t.genero.lower() != genero.lower(): continue
+            if texto and norm(texto) not in norm(t.titulo): continue
+            if genero and norm(t.genero) != norm(genero): continue
             if anio_desde and t.anio < anio_desde: continue
             if puntaje_min and t.puntaje_unificado < puntaje_min: continue
             if tipo and t.tipo != tipo: continue

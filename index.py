@@ -48,14 +48,14 @@ def _cuenta(ruta, cuerpo, token):
             res = {r["contenido_id"]: r for r in b.leer("resenas", token)}
             out = []
             for f in filas:
-                t = cat.por_id(f["contenido_id"])
+                t = servicio.resolver(f["contenido_id"])
                 if t:
                     r = res.get(t.id_contenido)
                     out.append({**t.to_dict(), "estado": f["estado"],
                                 "resena": {"puntuacion": r["puntuacion"], "comentario": r["comentario"]} if r else None})
             return 200, out
         cid = _int(cuerpo.get("contenido_id"))
-        if cat.por_id(cid) is None: return 404, {"error": "Titulo inexistente"}
+        if servicio.resolver(cid) is None: return 404, {"error": "Titulo inexistente"}
         if ruta == "lista_agregar":
             b.guardar("mi_lista", token, {"contenido_id": cid}, "user_id,contenido_id")
             return 200, {"ok": True}
@@ -91,17 +91,21 @@ def despachar(metodo, ruta, q, cuerpo, token=None):
         return 200, {"ok": True, "apis": getattr(cat, "estado_apis", {}),
                      "ia": "gemini" if os.environ.get("GEMINI_API_KEY") else "simulada",
                      "base": bool(servicio.base())}
+    if ruta == "generos":       # chips de genero reales del catalogo
+        return 200, cat.generos()[:16]
     if ruta == "catalogo":      # H2: explorar, buscar, filtrar
+        servicio.buscar_vivo(q.get("q", "").strip())          # TMDB / Open Library en vivo (si hay red y claves)
         r = cat.buscar(q.get("q", ""), q.get("genero"), _int(q.get("anio")), _int(q.get("puntaje")), q.get("tipo"))
         return 200, [t.to_dict() for t in sorted(r, key=lambda t: -t.puntaje_unificado)]
     if ruta == "top":           # H2: Top 10 por categoria
         return 200, [t.to_dict() for t in cat.top10(q.get("tipo", "pelicula"))]
     if ruta == "titulo":        # H2: ficha con puntaje por fuente
-        t = cat.por_id(_int(q.get("id")))
+        t = servicio.resolver(_int(q.get("id")))
+        if t: servicio.completar_con_omdb(t)                  # suma el puntaje de IMDb al abrir la ficha
         return (200, t.to_dict(True)) if t else (404, {"error": "Titulo inexistente"})
     if ruta == "recomendar":    # H4: por tiempo libre
         rec = Recomendador(cat)
-        r = rec.generar_recomendacion(q.get("tiempo", "1 a 2 horas"), q.get("tipo"), q.get("genero"), usuario=servicio.usuario_de_token(token))
+        r = rec.generar_recomendacion(q.get("tiempo", "1 a 2 horas"), q.get("tipo"), q.get("genero"), usuario=servicio.usuario_de_token(token), cantidad=_int(q.get("n"), 12))
         return 200, [t.to_dict() for t in r]
     if ruta == "sorprendeme":   # H4
         t = Recomendador(cat).sorprendeme(q.get("tiempo", "fin de semana"), usuario=servicio.usuario_de_token(token))
@@ -110,14 +114,15 @@ def despachar(metodo, ruta, q, cuerpo, token=None):
         msg = (cuerpo.get("mensaje") or "").strip()
         if not msg or len(msg) > 500: return 400, {"error": "Mensaje vacio o demasiado largo"}
         usuario = servicio.usuario_de_token(token)
+        hist = [h for h in (cuerpo.get("historial") or []) if isinstance(h, dict)][-6:]
         try:
-            r = servicio.asistente().enviar_mensaje(usuario, msg)
+            r = servicio.asistente().enviar_mensaje(usuario, msg, hist)
         except Exception:                      # la IA real falla (clave, modelo, cuota): se usa la simulada
             try:
-                r = servicio.asistente(simulada=True).enviar_mensaje(usuario, msg)
+                r = servicio.asistente(simulada=True).enviar_mensaje(usuario, msg, hist)
             except Exception:
                 return 502, {"error": "El asistente no esta disponible ahora. Proba de nuevo."}
-        return 200, {"aviso": r["aviso"], "sugerencias": [{**t.to_dict(), "motivo": m} for t, m in r["sugerencias"]]}
+        return 200, {"aviso": r["aviso"], "texto": r["texto"], "sugerencias": [{**t.to_dict(), "motivo": m} for t, m in r["sugerencias"]]}
     return 404, {"error": "Ruta inexistente"}
 
 

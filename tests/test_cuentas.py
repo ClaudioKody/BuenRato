@@ -1,3 +1,4 @@
+import os; os.environ["BUEN_RATO_OFFLINE"] = "1"
 import os, sys, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from buen_rato import db, servicio

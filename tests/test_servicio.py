@@ -1,3 +1,4 @@
+import os; os.environ["BUEN_RATO_OFFLINE"] = "1"
 import os, sys, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from buen_rato import apis
@@ -52,3 +53,42 @@ class PruebaWSGI(unittest.TestCase):
         st, d = self.llamar("POST", "/api/chat", "", b'{"mensaje":"tengo 3 horas"}')
         self.assertEqual(st, "200 OK"); self.assertIn("aviso", d)
         self.assertEqual(self.llamar("GET", "/api/nada")[0], "404 Not Found")
+
+
+class PruebasEnVivo(unittest.TestCase):
+    """Catalogo en vivo con respuestas simuladas de TMDB y Open Library (sin red)."""
+    def get(self, url, **k):
+        if "top_rated" in url: return {"results": [{"id": 603}, {"id": 604}]}
+        if "/movie/603" in url:
+            return {"id": 603, "title": "Matrix", "release_date": "1999-03-30", "genres": [{"name": "Ciencia ficción"}], "runtime": 136,
+                    "vote_average": 8.2, "vote_count": 25000, "poster_path": "/m.jpg", "imdb_id": "tt0133093",
+                    "credits": {"crew": [{"job": "Director", "name": "Lana Wachowski"}]}}
+        if "/movie/604" in url: raise OSError("falla una")
+        if "/tv/" in url or "top_rated" in url: return {"results": []}
+        if "openlibrary" in url:
+            return {"docs": [{"key": "/works/OL45883W", "title": "Dune", "author_name": ["F. Herbert"], "first_publish_year": 1965,
+                              "cover_i": 123, "number_of_pages_median": 600, "ratings_average": 4.3, "ratings_count": 900},
+                             {"key": "/works/OL1W", "title": "Sin puntaje"}]}
+        return {}
+
+    def test_peliculas_y_libros_en_vivo(self):
+        from buen_rato import fuentes_vivas as v
+        os.environ["TMDB_API_KEY"] = "k"
+        pelis = v.cargar_tmdb(self.get)
+        self.assertEqual([p.titulo for p in pelis], ["Matrix"])                 # la que falla se ignora
+        m = pelis[0]
+        self.assertEqual((m.id_contenido, m.estimar_tiempo(), m.director), (1_000_000_603, 136, "Lana Wachowski"))
+        self.assertEqual(m.ids_externos["OMDb"], "tt0133093"); self.assertTrue(m.poster.endswith("/m.jpg"))
+        self.assertAlmostEqual(m.puntaje_unificado, 82.0)
+        libros = v.cargar_openlibrary(self.get)
+        self.assertTrue(libros and all(l.puntaje_unificado == 86.0 for l in libros))   # solo con puntaje
+        self.assertTrue(libros[0].id_contenido >= 1_200_000_000)
+        self.assertEqual(v.detalle_por_id(self.get, 1_000_000_603).titulo, "Matrix")   # recuperar por id estable
+
+    def test_catalogo_sin_duplicados_y_generos(self):
+        from buen_rato import fuentes_vivas as v
+        from buen_rato.catalogo import catalogo_demo
+        c = catalogo_demo(); os.environ["TMDB_API_KEY"] = "k"
+        for t in v.cargar_tmdb(self.get): c.agregar_item(t)
+        self.assertFalse(c.agregar_item(v.cargar_tmdb(self.get)[0]))
+        self.assertTrue(any(g["valor"] == "ciencia ficcion" and g["cantidad"] >= 3 for g in c.generos()))

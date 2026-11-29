@@ -1,6 +1,6 @@
 """Clientes de las APIs externas. Las claves se leen de variables de entorno (nunca en el codigo).
 http_get se puede reemplazar (pruebas sin red)."""
-import json, os, urllib.parse, urllib.request
+import json, os, urllib.error, urllib.parse, urllib.request
 from .puntajes import Fuente_puntaje
 
 USER_AGENT = "BuenRato/0.1 (" + os.environ.get("BUEN_RATO_CONTACTO", "contacto@example.org") + ")"
@@ -99,22 +99,48 @@ from .recomendador import ProveedorIA
 
 
 class IAGemini(ProveedorIA):
-    """Gemini via Google AI Studio (plan gratuito). El modelo es configurable por GEMINI_MODEL."""
-    def __init__(self, post=http_post):
-        self.post = post
+    """Gemini via Google AI Studio (plan gratuito). Usa GEMINI_MODEL; si ese modelo no existe,
+    busca solo uno 'flash' vigente en la lista de modelos de la cuenta."""
+    URL = "https://generativelanguage.googleapis.com/v1beta"
+
+    def __init__(self, post=http_post, get=http_get):
+        self.post, self.get = post, get
         self.modelo = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 
-    def responder(self, mensaje, candidatos):
-        lista = "\n".join(f"{c.id_contenido}: {c.titulo} ({c.tipo}, {c.estimar_tiempo()} min, {c.puntaje_unificado}/100)"
-                          for c in candidatos)
-        prompt = ("Sos el asistente de la app Buen Rato. Elegi hasta 3 titulos SOLO de esta lista, "
-                  "segun el pedido del usuario, y explica en una frase por que.\n"
-                  f"Lista:\n{lista}\n\nPedido: {mensaje}\n"
-                  'Responde solo JSON: {"ids":[...],"motivo":{"<id>":"<frase>"}}')
-        d = self.post(f"https://generativelanguage.googleapis.com/v1beta/models/{self.modelo}:generateContent",
-                      {"contents": [{"parts": [{"text": prompt}]}],
-                       "generationConfig": {"responseMimeType": "application/json"}},
-                      headers={"x-goog-api-key": _clave("GEMINI_API_KEY")})
+    def _descubrir_modelo(self):
+        d = self.get(f"{self.URL}/models?pageSize=100", headers={"x-goog-api-key": _clave("GEMINI_API_KEY")})
+        malos = ("lite", "image", "tts", "live", "audio", "thinking", "exp", "embedding", "robotics", "computer")
+        nombres = [m["name"].split("/")[-1] for m in d.get("models", [])
+                   if "generateContent" in m.get("supportedGenerationMethods", [])
+                   and "flash" in m["name"] and not any(x in m["name"] for x in malos)]
+        if not nombres: raise LookupError("No hay modelos flash disponibles")
+        return sorted(nombres, reverse=True)[0]
+
+    def _llamar(self, prompt):
+        return self.post(f"{self.URL}/models/{self.modelo}:generateContent",
+                         {"contents": [{"parts": [{"text": prompt}]}],
+                          "generationConfig": {"responseMimeType": "application/json", "temperature": 0.8}},
+                         headers={"x-goog-api-key": _clave("GEMINI_API_KEY")})
+
+    def responder(self, mensaje, candidatos, historial=None):
+        lista = "\n".join(f"{c.id_contenido}: {c.titulo} ({c.anio}, {c.tipo}, {c.genero}, {c.estimar_tiempo()} min, {c.puntaje_unificado}/100)"
+                          for c in candidatos[:40])
+        previo = "\n".join(f"{h.get('rol', 'usuario')}: {str(h.get('texto', ''))[:300]}" for h in (historial or [])[-6:])
+        prompt = ("Sos el asistente de Buen Rato, una app que recomienda peliculas, series, libros y comics para el tiempo libre. "
+                  "Habla en espanol rioplatense, calido y breve (maximo 2 frases). "
+                  "Elegi hasta 3 titulos SOLO de la lista de candidatos (son los que entran en el tiempo del usuario), "
+                  "variando formatos si el pedido es abierto, y explica en una frase por que cada uno. "
+                  "Si no hay candidatos adecuados, deja ids vacio y proponele ajustar el pedido.\n"
+                  f"Candidatos:\n{lista or '(ninguno)'}\n\nConversacion previa:\n{previo or '(ninguna)'}\n\nPedido actual: {mensaje}\n"
+                  'Responde SOLO JSON: {"respuesta":"...","ids":[...],"motivo":{"<id>":"<frase>"}}')
+        try:
+            d = self._llamar(prompt)
+        except urllib.error.HTTPError as e:
+            if e.code != 404: raise
+            self.modelo = self._descubrir_modelo(); d = self._llamar(prompt)
+        except Exception as e:
+            if getattr(e, "estado", None) != 404: raise
+            self.modelo = self._descubrir_modelo(); d = self._llamar(prompt)
         r = json.loads(d["candidates"][0]["content"]["parts"][0]["text"])
-        return {"ids": [int(i) for i in r.get("ids", [])],
-                "motivo": {int(k): v for k, v in r.get("motivo", {}).items()}}
+        return {"respuesta": str(r.get("respuesta", ""))[:500], "ids": [int(i) for i in r.get("ids", [])],
+                "motivo": {int(k): str(v)[:200] for k, v in (r.get("motivo") or {}).items()}}

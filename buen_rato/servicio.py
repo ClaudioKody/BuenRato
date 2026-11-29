@@ -1,14 +1,19 @@
-"""Capa de servicio: catalogo, puntajes, IA y base de datos segun las claves disponibles.
+"""Capa de servicio: catalogo en vivo, puntajes, IA y base de datos segun las claves disponibles.
 Vercel es 'sin estado': lo que se cachea aqui es solo una optimizacion."""
 import os, time
-from . import apis, db
+from . import apis, db, fuentes_vivas as vivas
 from .catalogo import catalogo_demo
 from .recomendador import Recomendador, Asistente_IA, IASimulada
 from .usuario import Usuario
 
 _cache = {"cat": None, "t": 0, "com": 0}
-TTL = 6 * 3600       # puntajes de APIs externas
+TTL = 6 * 3600       # catalogo y puntajes de APIs externas
 TTL_COMUNIDAD = 120  # resumen de resenas de la comunidad
+
+
+def sin_red():
+    """BUEN_RATO_OFFLINE=1 desactiva toda llamada externa (pruebas y modo demo)."""
+    return os.environ.get("BUEN_RATO_OFFLINE") == "1"
 
 
 def fuentes_disponibles():
@@ -23,11 +28,50 @@ def base():
     return db.Supabase() if db.configurada() else None
 
 
+PRESUPUESTO = 8   # segundos maximos esperando al catalogo en vivo al arrancar
+
+
+def _sumar(c, lote):
+    n = {"pelicula": 0, "serie": 0, "libro": 0, "comic": 0}
+    for t in lote:
+        if c.agregar_item(t): n[t.tipo] += 1
+    return n
+
+
+def _cargar_vivo(c):
+    """Suma al catalogo de ejemplo los titulos reales de TMDB y Open Library, sin trabar el arranque:
+    espera hasta PRESUPUESTO segundos; lo que llegue tarde se suma solo cuando termine."""
+    from concurrent.futures import ThreadPoolExecutor, wait
+    ex = ThreadPoolExecutor(max_workers=2)
+    tareas = []
+    if os.environ.get("TMDB_API_KEY"): tareas.append(ex.submit(vivas.cargar_tmdb, apis.http_get))
+    tareas.append(ex.submit(vivas.cargar_openlibrary, apis.http_get))
+    hechas, pendientes = wait(tareas, timeout=PRESUPUESTO)
+    ex.shutdown(wait=False)
+    total = {"pelicula": 0, "serie": 0, "libro": 0, "comic": 0}
+    for f in hechas:
+        try:
+            for k, v in _sumar(c, f.result()).items(): total[k] += v
+        except Exception:
+            pass
+    for f in pendientes:                                # llegan tarde: se agregan cuando terminen
+        f.add_done_callback(lambda fut: _sumar(c, fut.result()) if not fut.exception() else None)
+    return total, bool(pendientes)
+
+
 def catalogo():
     if _cache["cat"] is None or time.time() - _cache["t"] > TTL:
-        c = catalogo_demo(); f = fuentes_disponibles()
-        c.estado_apis = c.actualizar_puntajes(f) if f else {"ok": 0, "error": 0, "nota": "sin claves: datos de ejemplo"}
+        c = catalogo_demo()
+        if sin_red():
+            c.estado_apis = {"ok": 0, "error": 0, "nota": "modo sin red: datos de ejemplo"}
+        else:
+            f = fuentes_disponibles()
+            c.estado_apis = c.actualizar_puntajes(f) if f else {"ok": 0, "error": 0}
+            c.estado_apis["catalogo_en_vivo"], lento = _cargar_vivo(c)
+            if lento: c.estado_apis["nota_lento"] = "algunas fuentes tardaron; se suman solas"
+            if not f: c.estado_apis["nota"] = "sin clave de TMDB/OMDb: faltan peliculas y series en vivo"
         _cache.update(cat=c, t=time.time(), com=0)
+        if c.estado_apis.get('nota_lento'): _cache['t'] = time.time() - TTL + 120   # reintenta en 2 min
     c = _cache["cat"]
     if time.time() - _cache["com"] > TTL_COMUNIDAD:
         _cache["com"] = time.time()
@@ -42,15 +86,47 @@ def catalogo():
     return c
 
 
+def resolver(id_contenido):
+    """Titulo por id: del catalogo o, si no esta (p. ej. un titulo de Mi Lista fuera del top), de TMDB."""
+    c = catalogo()
+    t = c.por_id(id_contenido)
+    if t or sin_red() or not os.environ.get("TMDB_API_KEY"): return t
+    t = vivas.detalle_por_id(apis.http_get, id_contenido)
+    if t: c.titulos.append(t)
+    return t
+
+
+def buscar_vivo(texto):
+    """Busca en TMDB y Open Library y suma lo encontrado al catalogo en memoria."""
+    if sin_red() or len(texto) < 3: return
+    c = catalogo(); lotes = []
+    if os.environ.get("TMDB_API_KEY"): lotes.append(vivas.buscar_tmdb(apis.http_get, texto))
+    lotes.append(vivas.buscar_libros(apis.http_get, texto))
+    for lote in lotes:
+        for t in lote: c.agregar_item(t)
+
+
+def completar_con_omdb(t):
+    """Al abrir la ficha, suma el puntaje de IMDb (OMDb) si todavia no esta (cuida el limite diario)."""
+    ide = t.ids_externos.get("OMDb")
+    if sin_red() or not ide or not os.environ.get("OMDB_API_KEY"): return
+    if any(p.fuente.nombre_fuente == "OMDb (IMDb)" for p in t.puntajes_externos): return
+    try:
+        f = apis.FuenteOMDb(); valor = f.consultar_api(ide)
+        from .puntajes import Puntaje_externo
+        t.puntajes_externos.append(Puntaje_externo(0, f, f.normalizar_puntaje(valor), 0))
+    except Exception:
+        pass
+
+
 def usuario_de_token(token):
     """Arma un Usuario del dominio con su lista (para no repetir lo ya terminado)."""
     b = base()
     if not (b and token): return None
     try:
         u = Usuario(0, "", "")
-        cat = catalogo()
         for fila in b.leer("mi_lista", token):
-            t = cat.por_id(fila["contenido_id"])
+            t = resolver(fila["contenido_id"])
             if t:
                 u.mi_lista.agregar_titulo(t); u.mi_lista.cambiar_estado(t, fila["estado"])
         return u
@@ -59,5 +135,5 @@ def usuario_de_token(token):
 
 
 def asistente(simulada=False):
-    proveedor = apis.IAGemini() if (os.environ.get("GEMINI_API_KEY") and not simulada) else IASimulada()
+    proveedor = apis.IAGemini() if (os.environ.get("GEMINI_API_KEY") and not simulada and not sin_red()) else IASimulada()
     return Asistente_IA(Recomendador(catalogo()), proveedor=proveedor)

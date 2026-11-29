@@ -1,6 +1,13 @@
 """Superclase Contenido y subclases (herencia + polimorfismo)."""
+import unicodedata
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+
+def norm(texto):
+    """Minusculas y sin tildes, para comparar textos ('Ciencia ficción' == 'ciencia ficcion')."""
+    t = unicodedata.normalize("NFD", (texto or "").lower())
+    return "".join(c for c in t if unicodedata.category(c) != "Mn").strip()
+
 
 PAGINAS_POR_HORA_LIBRO = 40
 PAGINAS_POR_HORA_COMIC = 60
@@ -17,6 +24,7 @@ class Contenido(ABC):
     ids_externos: dict = field(default_factory=dict)        # {'TMDB': 'movie/157336', 'OMDb': 'tt0816692'}
     puntajes_externos: list = field(default_factory=list)   # lista de Puntaje_externo
     resenas: list = field(default_factory=list)             # lista de Resena
+    poster: str = ""                                       # URL de la tapa o poster
     comunidad: tuple = None                                 # (cantidad, promedio 1-5) leido de la base
 
     tipo = "contenido"
@@ -31,7 +39,7 @@ class Contenido(ABC):
 
     def to_dict(self, detalle=False):
         d = {'id': self.id_contenido, 'tipo': self.tipo, 'titulo': self.titulo, 'anio': self.anio,
-             'genero': self.genero, 'tiempo_min': self.estimar_tiempo(), 'puntaje': self.puntaje_unificado}
+             'genero': self.genero, 'poster': self.poster, 'tiempo_min': self.estimar_tiempo(), 'puntaje': self.puntaje_unificado}
         if detalle:
             d.update(sinopsis=self.sinopsis, ficha=self.mostrar_ficha(),
                      fuentes=[{'fuente': p.fuente.nombre_fuente, 'valor': p.valor_normalizado} for p in self.puntajes_externos],

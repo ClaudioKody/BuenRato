@@ -1,3 +1,4 @@
+import os; os.environ["BUEN_RATO_OFFLINE"] = "1"
 import unittest
 from buen_rato.catalogo import catalogo_demo
 from buen_rato.usuario import Usuario, ErrorBuenRato
@@ -54,7 +55,7 @@ class Pruebas(unittest.TestCase):
     # H5
     def test_ia_solo_sugiere_del_catalogo(self):
         class IAMentirosa(ProveedorIA):
-            def responder(self, m, c): return {"ids": [999, c[0].id_contenido], "motivo": {}}
+            def responder(self, m, c, h=None): return {"ids": [999, c[0].id_contenido], "motivo": {}}
         ia = Asistente_IA(Recomendador(self.cat), proveedor=IAMentirosa())
         r = ia.enviar_mensaje(self.u, "tengo 3 horas")
         self.assertEqual(len(r["sugerencias"]), 1)
