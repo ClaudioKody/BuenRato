@@ -1,6 +1,6 @@
 """Catalogo en vivo: TMDB (peliculas y series) y Open Library (libros y comics).
 Los ids son ESTABLES (offset + id de la fuente) porque Mi Lista y las resenas los guardan en la base."""
-import os, urllib.parse
+import os, urllib.parse, zlib
 from concurrent.futures import ThreadPoolExecutor
 from .contenido import Pelicula, Serie, Libro, Comic
 from .puntajes import Puntaje_externo
@@ -181,3 +181,54 @@ def buscar_libros(get, texto, cuantos=6):
     except Exception:
         return []
     return [_obra(d, "libro", "libro") for d in docs if d.get("key") and d.get("title")][:cuantos]
+
+
+# ---------------- Google Books (comics e historietas) ----------------
+CONSULTAS_COMICS = [
+    ('subject:"Comics & Graphic Novels" superheroes', "superhéroes"),
+    ('subject:"Comics & Graphic Novels" manga', "manga"),
+    ('subject:"Comics & Graphic Novels" fantasy', "fantasía"),
+    ('subject:"Comics & Graphic Novels" science fiction', "ciencia ficción"),
+    ('subject:"Comics & Graphic Novels" crime', "crimen"),
+    ('subject:"Comics & Graphic Novels" autobiography', "biografía"),
+    ('subject:"Comics & Graphic Novels"', "novela gráfica"),
+    ('historieta argentina', "historieta"),
+    ('inauthor:Quino Mafalda', "humor"),
+    ('inauthor:Liniers Macanudo', "humor"),
+    ('inauthor:Oesterheld', "historieta"),
+]
+
+
+def _volumen(d, genero):
+    v = d.get("volumeInfo") or {}
+    if not d.get("id") or not v.get("title"): return None
+    ide = 1_300_000_000 + zlib.crc32(d["id"].encode()) % 90_000_000     # estable para el mismo volumen
+    anio = int((v.get("publishedDate") or "0")[:4] or 0) if (v.get("publishedDate") or "0")[:4].isdigit() else 0
+    tapa = (v.get("imageLinks") or {}).get("thumbnail", "").replace("http://", "https://")
+    c = Comic(ide, v["title"], anio, genero, (v.get("description") or "")[:600], ids_externos={"GoogleBooks": d["id"]}, poster=tapa,
+              guionista=", ".join((v.get("authors") or [])[:2]), tomos=1, paginas_tomo=v.get("pageCount") or 120)
+    if v.get("averageRating"): _puntaje(c, "GoogleBooks", v["averageRating"], v.get("ratingsCount"))
+    return c
+
+
+def cargar_googlebooks(get, destino=None):
+    destino = destino if destino is not None else []
+    clave = os.environ.get("GOOGLE_BOOKS_API_KEY")
+
+    def consulta(a):
+        q, genero = a
+        params = {"q": q, "maxResults": 20, "printType": "books", "orderBy": "relevance"}
+        if clave: params["key"] = clave
+        try:
+            items = get("https://www.googleapis.com/books/v1/volumes?" + urllib.parse.urlencode(params)).get("items", [])
+        except Exception:
+            return
+        # se prefieren los que tienen puntaje; se completan con algunos sin puntaje para dar variedad
+        cs = [c for c in (_volumen(i, genero) for i in items) if c]
+        con = [c for c in cs if c.puntajes_externos]
+        sin = [c for c in cs if not c.puntajes_externos]
+        destino.extend(con[:8] + sin[:max(0, 6 - len(con))])
+
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        list(ex.map(consulta, CONSULTAS_COMICS))
+    return destino

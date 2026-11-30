@@ -7,6 +7,7 @@ FUENTES = {
     "OMDb": Fuente_puntaje(2, "OMDb (IMDb)", 1.2, "https://www.omdbapi.com", 10),
     "OpenLibrary": Fuente_puntaje(3, "Open Library", 1.0, "https://openlibrary.org", 5),
     "ComicVine": Fuente_puntaje(4, "Comic Vine", 1.0, "https://comicvine.gamespot.com", 5),
+    "GoogleBooks": Fuente_puntaje(6, "Google Books", 1.0, "https://www.googleapis.com/books/v1", 5),
 }
 
 

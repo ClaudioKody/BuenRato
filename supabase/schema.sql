@@ -62,3 +62,9 @@ create or replace view public.resumen_resenas as
   select contenido_id, count(*)::int as cantidad, round(avg(puntuacion)::numeric, 2) as promedio
   from public.resenas group by contenido_id;
 grant select on public.resumen_resenas to anon, authenticated;
+
+
+-- Permisos de la API (proyectos nuevos de Supabase no los dan solos). RLS sigue limitando a cada usuario.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.perfiles, public.mi_lista, public.resenas to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
