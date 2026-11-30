@@ -120,3 +120,17 @@ class PruebasAsistente(unittest.TestCase):
     def test_saludo_no_recomienda(self):
         r = self.ia.enviar_mensaje(None, "hola")
         self.assertEqual(r["sugerencias"], []); self.assertTrue(r["texto"])
+
+
+class PruebaGoogleBooks(unittest.TestCase):
+    def test_comics_desde_google_books(self):
+        from buen_rato import fuentes_vivas as v
+        def get(url, **k):
+            return {"items": [{"id": "abc123", "volumeInfo": {"title": "Maus", "authors": ["A. Spiegelman"], "publishedDate": "1991-01-01",
+                                "pageCount": 296, "averageRating": 4.5, "ratingsCount": 40, "imageLinks": {"thumbnail": "http://x/y.jpg"}}},
+                               {"id": "zzz", "volumeInfo": {"title": "Sin puntaje"}}, {"volumeInfo": {"title": "sin id"}}]}
+        r = v.cargar_googlebooks(get)
+        m = next(c for c in r if c.titulo == "Maus")
+        self.assertEqual((m.tipo, m.puntaje_unificado, m.poster), ("comic", 90.0, "https://x/y.jpg"))
+        self.assertEqual(m.id_contenido, v.cargar_googlebooks(get)[0].id_contenido)      # id estable entre cargas
+        self.assertTrue(1_300_000_000 <= m.id_contenido < 1_400_000_000)

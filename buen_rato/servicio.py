@@ -45,10 +45,11 @@ def _cargar_vivo(c):
     Lo que falte se va sumando solo en las proximas consultas."""
     from concurrent.futures import ThreadPoolExecutor, wait
     _vivos.update(items=[], usados=0)
-    ex = ThreadPoolExecutor(max_workers=2)
+    ex = ThreadPoolExecutor(max_workers=3)
     tareas = []
     if os.environ.get("TMDB_API_KEY"): tareas.append(ex.submit(vivas.cargar_tmdb, apis.http_get, _vivos["items"]))
     tareas.append(ex.submit(vivas.cargar_openlibrary, apis.http_get, _vivos["items"]))
+    tareas.append(ex.submit(vivas.cargar_googlebooks, apis.http_get, _vivos["items"]))
     _vivos["ex"] = ex
     _, pendientes = wait(tareas, timeout=PRESUPUESTO)
     ex.shutdown(wait=False)

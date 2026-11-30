@@ -54,6 +54,11 @@ Libros y cómics no necesitan clave por ahora. Además: cuenta de GitHub y de Ve
 **Paso 6 – Prueba de punta a punta.** Registrarte → buscar una película → agregarla a Mi Lista → reseñarla con 5 estrellas → pedir en el asistente "tengo 2 horas y quiero suspenso".
 
 ## 4. Si algo falla
+**Primero abrí `https://TU-APP.vercel.app/api/diagnostico`**: te dice si Supabase responde, si el registro por correo está habilitado, si hay que confirmar el correo y si las tablas tienen permisos.
+- `"correo_habilitado": false` → Supabase > Authentication > Sign In / Providers > **Email** > activar.
+- `"confirmar_correo": true` → en el mismo lugar, desactivar **Confirm email** (para la demo).
+- Tablas con `permission denied` → pegar `supabase/arreglo_permisos.sql` en el SQL Editor y ejecutar.
+
 | Síntoma | Causa probable |
 |---|---|
 | `/api/estado` dice `"base": false` | falta `SUPABASE_URL` o la clave, o no hiciste Redeploy |
