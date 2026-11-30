@@ -180,7 +180,7 @@ def _ol(get, **params):
     return get("https://openlibrary.org/search.json?" + urllib.parse.urlencode({**params, "fields": CAMPOS}))
 
 
-def _por_tema(get, consulta, genero, tipo, cuantos=22):
+def _por_tema(get, consulta, genero, tipo, cuantos=30):
     try:
         docs = _ol(get, q=consulta, sort="rating", limit=60).get("docs", [])
     except Exception:
