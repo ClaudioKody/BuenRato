@@ -92,3 +92,31 @@ class PruebasEnVivo(unittest.TestCase):
         for t in v.cargar_tmdb(self.get): c.agregar_item(t)
         self.assertFalse(c.agregar_item(v.cargar_tmdb(self.get)[0]))
         self.assertTrue(any(g["valor"] == "ciencia ficcion" and g["cantidad"] >= 3 for g in c.generos()))
+
+
+class PruebasAsistente(unittest.TestCase):
+    def setUp(self):
+        from buen_rato.catalogo import catalogo_demo
+        from buen_rato.recomendador import Recomendador, Asistente_IA
+        self.ia = Asistente_IA(Recomendador(catalogo_demo()))
+
+    def test_no_repite_lo_ya_sugerido_y_ofrece_chips(self):
+        r1 = self.ia.enviar_mensaje(None, "tengo 3 horas")
+        ids1 = [t.id_contenido for t, _ in r1["sugerencias"]]
+        r2 = self.ia.enviar_mensaje(None, "otra opción", [{"rol": "asistente", "texto": "", "ids": ids1}])
+        ids2 = [t.id_contenido for t, _ in r2["sugerencias"]]
+        self.assertTrue(ids1 and ids2 and not set(ids1) & set(ids2))
+        self.assertTrue(2 <= len(r2["chips"]) <= 5)
+
+    def test_pedido_sin_tiempo_no_filtra_por_duracion(self):
+        cands, ctx = self.ia.construir_contexto(None, "quiero algo de ciencia ficción")
+        self.assertIsNone(ctx["minutos"]); self.assertEqual(ctx["genero"], "ciencia ficcion")
+        self.assertTrue(any(c.estimar_tiempo() > 180 for c in cands))       # entran series y libros largos
+
+    def test_relaja_filtros_en_vez_de_rendirse(self):
+        cands, ctx = self.ia.construir_contexto(None, "una película de 10 minutos de terror")
+        self.assertTrue(cands and ctx["relajado"])
+
+    def test_saludo_no_recomienda(self):
+        r = self.ia.enviar_mensaje(None, "hola")
+        self.assertEqual(r["sugerencias"], []); self.assertTrue(r["texto"])

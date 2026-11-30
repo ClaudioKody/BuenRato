@@ -7,13 +7,35 @@ sys.path.insert(0, RAIZ)
 from buen_rato import servicio                       # noqa: E402
 from buen_rato.db import ErrorDB                     # noqa: E402
 from buen_rato.usuario import ESTADOS, Resena, ErrorBuenRato  # noqa: E402
-import re
+import re, traceback
 from buen_rato.recomendador import Recomendador      # noqa: E402
 
 
 def _int(v, d=None):
     try: return int(v)
     except (TypeError, ValueError): return d
+
+
+def _log(*a):
+    print("[buen_rato]", *a, file=sys.stderr, flush=True)       # aparece en Vercel > Logs
+
+
+def _explicar(e, accion):
+    """Traduce el error de Supabase a algo que el usuario pueda resolver."""
+    m = (e.mensaje or "").lower(); c = (e.codigo or "")
+    if "already" in m or c == "user_already_exists": return 400, "Ese correo ya está registrado. Probá ingresar."
+    if "rate limit" in m or c in ("over_email_send_rate_limit", "over_request_rate_limit") or e.estado == 429:
+        return 429, "Demasiados intentos seguidos. Esperá unos minutos (o desactivá «Confirm email» en Supabase)."
+    if "not confirmed" in m or c == "email_not_confirmed":
+        return 401, "Tenés que confirmar tu correo (revisá tu bandeja de entrada y spam)."
+    if "invalid login" in m or c == "invalid_credentials": return 401, "Correo o contraseña incorrectos."
+    if "database error" in m: return 500, "La base no está lista: falta ejecutar schema.sql en Supabase."
+    if "signups not allowed" in m or "signup is disabled" in m or c == "signup_disabled":
+        return 403, "El registro está desactivado en Supabase (Authentication > Sign In / Providers > Email)."
+    if "password" in m: return 400, "La contraseña no es válida: usá al menos 6 caracteres."
+    if "email" in m and ("invalid" in m or "valid" in m): return 400, "Ese correo no es válido."
+    if accion == "login": return 401, "Correo o contraseña incorrectos."
+    return (e.estado if e.estado in (400, 401, 403, 404, 422) else 400), (e.mensaje or "No se pudo completar la operación")[:200]
 
 
 def _cuenta(ruta, cuerpo, token):
@@ -30,8 +52,7 @@ def _cuenta(ruta, cuerpo, token):
             if r.get("access_token"): return 200, {"token": r["access_token"], "nombre": nombre or correo}
             return 200, {"mensaje": "Cuenta creada. Revisa tu correo para confirmarla y luego inicia sesion."}
         if ruta == "login":
-            try: r = b.entrar((cuerpo.get("correo") or "").strip(), cuerpo.get("contrasena") or "")
-            except ErrorDB: return 401, {"error": "Correo o contrasena incorrectos"}
+            r = b.entrar((cuerpo.get("correo") or "").strip(), cuerpo.get("contrasena") or "")
             return 200, {"token": r["access_token"]}
         if not token: return 401, {"error": "Inicia sesion"}
         if ruta == "logout":
@@ -74,8 +95,11 @@ def _cuenta(ruta, cuerpo, token):
         if ruta == "resena_eliminar":
             b.borrar("resenas", token, {"contenido_id": cid}); servicio._cache["com"] = 0; return 200, {"ok": True}
     except ErrorDB as e:
-        if e.estado in (401, 403): return 401, {"error": "Sesion vencida: inicia sesion otra vez"}
-        return 400, {"error": e.mensaje}
+        _log("supabase", ruta, e.estado, e.codigo, e.mensaje)
+        if ruta not in ("registro", "login") and e.estado in (401, 403):
+            return 401, {"error": "Sesión vencida: iniciá sesión otra vez"}
+        cod, msg = _explicar(e, ruta)
+        return cod, {"error": msg}
     return 404, {"error": "Ruta inexistente"}
 
 
@@ -87,12 +111,26 @@ def despachar(metodo, ruta, q, cuerpo, token=None):
     if ruta in RUTAS_CUENTA:
         return (_cuenta(ruta, cuerpo, token) if (metodo == "POST" or ruta in ("perfil", "lista")) else (405, {"error": "Metodo no permitido"}))
     cat = servicio.catalogo()
+    if ruta == "diagnostico":   # revisa la conexion con Supabase (sin mostrar claves)
+        b = servicio.base()
+        if not b: return 200, {"base": False, "problema": "Faltan SUPABASE_URL o la clave publica en Vercel"}
+        out = {"base": True}
+        try:
+            a = b.ajustes_auth()
+            out.update(registro_habilitado=not a.get("disable_signup", False),
+                       correo_habilitado=(a.get("external") or {}).get("email", True),
+                       confirmar_correo=not a.get("mailer_autoconfirm", False))
+        except Exception as e:
+            out["auth"] = f"no responde: {getattr(e, 'mensaje', e)}"
+        for t in ("perfiles", "mi_lista", "resenas", "resumen_resenas"):
+            out[t] = "ok" if (e := b.tabla_ok(t)) is None else e
+        return 200, out
     if ruta == "estado":
         return 200, {"ok": True, "apis": getattr(cat, "estado_apis", {}),
                      "ia": "gemini" if os.environ.get("GEMINI_API_KEY") else "simulada",
                      "base": bool(servicio.base())}
     if ruta == "generos":       # chips de genero reales del catalogo
-        return 200, cat.generos()[:16]
+        return 200, cat.generos()[:24]
     if ruta == "catalogo":      # H2: explorar, buscar, filtrar
         servicio.buscar_vivo(q.get("q", "").strip())          # TMDB / Open Library en vivo (si hay red y claves)
         r = cat.buscar(q.get("q", ""), q.get("genero"), _int(q.get("anio")), _int(q.get("puntaje")), q.get("tipo"))
@@ -114,7 +152,9 @@ def despachar(metodo, ruta, q, cuerpo, token=None):
         msg = (cuerpo.get("mensaje") or "").strip()
         if not msg or len(msg) > 500: return 400, {"error": "Mensaje vacio o demasiado largo"}
         usuario = servicio.usuario_de_token(token)
-        hist = [h for h in (cuerpo.get("historial") or []) if isinstance(h, dict)][-6:]
+        hist = [{"rol": str(h.get("rol", ""))[:12], "texto": str(h.get("texto", ""))[:400],
+                 "ids": [i for i in (h.get("ids") or []) if isinstance(i, int)][:5]}
+                for h in (cuerpo.get("historial") or []) if isinstance(h, dict)][-10:]
         try:
             r = servicio.asistente().enviar_mensaje(usuario, msg, hist)
         except Exception:                      # la IA real falla (clave, modelo, cuota): se usa la simulada
@@ -122,7 +162,7 @@ def despachar(metodo, ruta, q, cuerpo, token=None):
                 r = servicio.asistente(simulada=True).enviar_mensaje(usuario, msg, hist)
             except Exception:
                 return 502, {"error": "El asistente no esta disponible ahora. Proba de nuevo."}
-        return 200, {"aviso": r["aviso"], "texto": r["texto"], "sugerencias": [{**t.to_dict(), "motivo": m} for t, m in r["sugerencias"]]}
+        return 200, {"aviso": r["aviso"], "texto": r["texto"], "chips": r["chips"], "sugerencias": [{**t.to_dict(), "motivo": m} for t, m in r["sugerencias"]]}
     return 404, {"error": "Ruta inexistente"}
 
 
@@ -154,10 +194,11 @@ def app(environ, start_response):
     try:
         codigo, datos = despachar(metodo, ruta, q, cuerpo, auth[7:] if auth.startswith("Bearer ") else None)
     except Exception:                       # nunca mostrar detalles internos al navegador
+        _log("error interno en", ruta, traceback.format_exc())
         codigo, datos = 500, {"error": "Error interno"}
     cuerpo_resp = json.dumps(datos, ensure_ascii=False).encode()
     cache = "s-maxage=300, stale-while-revalidate" if (metodo == "GET" and ruta in ("catalogo", "top", "titulo")) else "no-store"
-    estados = {200: "200 OK", 400: "400 Bad Request", 401: "401 Unauthorized", 404: "404 Not Found",
+    estados = {200: "200 OK", 403: "403 Forbidden", 422: "422 Unprocessable Entity", 429: "429 Too Many Requests", 400: "400 Bad Request", 401: "401 Unauthorized", 404: "404 Not Found",
                405: "405 Method Not Allowed", 500: "500 Internal Server Error", 502: "502 Bad Gateway", 503: "503 Service Unavailable"}
     start_response(estados.get(codigo, f"{codigo} Error"),
                    [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", cache),

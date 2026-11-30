@@ -44,6 +44,29 @@ class Pruebas(unittest.TestCase):
         self.assertEqual(index.despachar("POST", "login", {}, {"correo": "a@b.com", "contrasena": "mala"})[0], 401)
         self.assertEqual(index.despachar("POST", "login", {}, {"correo": "a@b.com", "contrasena": "clave123"})[1]["token"], "JWT")
 
+    def test_errores_de_supabase_se_explican(self):
+        casos = [(db.ErrorDB(422, "User already registered", "user_already_exists"), "registro", 400, "ya está registrado"),
+                 (db.ErrorDB(429, "email rate limit exceeded", "over_email_send_rate_limit"), "registro", 429, "Esperá"),
+                 (db.ErrorDB(500, "Database error saving new user", "unexpected_failure"), "registro", 500, "schema.sql"),
+                 (db.ErrorDB(400, "Email not confirmed", "email_not_confirmed"), "login", 401, "confirmar tu correo"),
+                 (db.ErrorDB(400, "Invalid login credentials", "invalid_credentials"), "login", 401, "incorrectos"),
+                 (db.ErrorDB(422, "Signups not allowed for this instance", "signup_disabled"), "registro", 403, "desactivado")]
+        for err, ruta, cod, frag in casos:
+            def falla(*a, _e=err): raise _e
+            servicio.base = lambda f=falla: db.Supabase(req=f)
+            c, r = index.despachar("POST", ruta, {}, {"correo": "a@b.com", "contrasena": "clave123", "nombre": "A"})
+            self.assertEqual(c, cod, err.mensaje); self.assertIn(frag, r["error"])
+
+    def test_diagnostico_no_expone_claves(self):
+        def req(m, url, cuerpo, h):
+            if "settings" in url: return 200, {"disable_signup": False, "mailer_autoconfirm": False, "external": {"email": True}}
+            if "resenas" in url and "resumen" not in url: raise db.ErrorDB(404, "relation does not exist", "PGRST205")
+            return 200, []
+        servicio.base = lambda: db.Supabase(req=req)
+        c, d = index.despachar("GET", "diagnostico", {}, {})
+        self.assertTrue(d["confirmar_correo"]); self.assertEqual(d["perfiles"], "ok"); self.assertIn("404", d["resenas"])
+        self.assertNotIn("anon", str(d)); self.assertNotIn("supabase.co", str(d))
+
     def test_rutas_privadas_exigen_token(self):
         for r in ("lista", "perfil"): self.assertEqual(index.despachar("GET", r, {}, {})[0], 401)
         self.assertEqual(index.despachar("POST", "resena", {}, {"contenido_id": 1, "puntuacion": 5})[0], 401)

@@ -28,35 +28,38 @@ def base():
     return db.Supabase() if db.configurada() else None
 
 
-PRESUPUESTO = 8   # segundos maximos esperando al catalogo en vivo al arrancar
+PRESUPUESTO = 9   # segundos maximos esperando al catalogo en vivo en la primera visita
+_vivos = {"items": [], "usados": 0, "ex": None}
 
 
-def _sumar(c, lote):
-    n = {"pelicula": 0, "serie": 0, "libro": 0, "comic": 0}
-    for t in lote:
-        if c.agregar_item(t): n[t.tipo] += 1
-    return n
+def _fusionar(c):
+    """Suma al catalogo los titulos que ya llegaron (la carga sigue en segundo plano)."""
+    n = len(_vivos["items"])
+    for t in _vivos["items"][_vivos["usados"]:n]:
+        c.agregar_item(t)
+    _vivos["usados"] = n
 
 
 def _cargar_vivo(c):
-    """Suma al catalogo de ejemplo los titulos reales de TMDB y Open Library, sin trabar el arranque:
-    espera hasta PRESUPUESTO segundos; lo que llegue tarde se suma solo cuando termine."""
+    """Lanza la carga de TMDB y Open Library en paralelo y espera hasta PRESUPUESTO segundos.
+    Lo que falte se va sumando solo en las proximas consultas."""
     from concurrent.futures import ThreadPoolExecutor, wait
+    _vivos.update(items=[], usados=0)
     ex = ThreadPoolExecutor(max_workers=2)
     tareas = []
-    if os.environ.get("TMDB_API_KEY"): tareas.append(ex.submit(vivas.cargar_tmdb, apis.http_get))
-    tareas.append(ex.submit(vivas.cargar_openlibrary, apis.http_get))
-    hechas, pendientes = wait(tareas, timeout=PRESUPUESTO)
+    if os.environ.get("TMDB_API_KEY"): tareas.append(ex.submit(vivas.cargar_tmdb, apis.http_get, _vivos["items"]))
+    tareas.append(ex.submit(vivas.cargar_openlibrary, apis.http_get, _vivos["items"]))
+    _vivos["ex"] = ex
+    _, pendientes = wait(tareas, timeout=PRESUPUESTO)
     ex.shutdown(wait=False)
-    total = {"pelicula": 0, "serie": 0, "libro": 0, "comic": 0}
-    for f in hechas:
-        try:
-            for k, v in _sumar(c, f.result()).items(): total[k] += v
-        except Exception:
-            pass
-    for f in pendientes:                                # llegan tarde: se agregan cuando terminen
-        f.add_done_callback(lambda fut: _sumar(c, fut.result()) if not fut.exception() else None)
-    return total, bool(pendientes)
+    _fusionar(c)
+    return bool(pendientes)
+
+
+def _contar(c):
+    n = {"pelicula": 0, "serie": 0, "libro": 0, "comic": 0}
+    for t in c.titulos: n[t.tipo] += 1
+    return n
 
 
 def catalogo():
@@ -67,12 +70,14 @@ def catalogo():
         else:
             f = fuentes_disponibles()
             c.estado_apis = c.actualizar_puntajes(f) if f else {"ok": 0, "error": 0}
-            c.estado_apis["catalogo_en_vivo"], lento = _cargar_vivo(c)
-            if lento: c.estado_apis["nota_lento"] = "algunas fuentes tardaron; se suman solas"
+            lento = _cargar_vivo(c)
+            if lento: c.estado_apis["nota"] = "el catálogo sigue cargando en segundo plano"
             if not f: c.estado_apis["nota"] = "sin clave de TMDB/OMDb: faltan peliculas y series en vivo"
         _cache.update(cat=c, t=time.time(), com=0)
-        if c.estado_apis.get('nota_lento'): _cache['t'] = time.time() - TTL + 120   # reintenta en 2 min
     c = _cache["cat"]
+    if _vivos["usados"] < len(_vivos["items"]):
+        _fusionar(c)
+    c.estado_apis["catalogo_en_vivo"] = _contar(c)
     if time.time() - _cache["com"] > TTL_COMUNIDAD:
         _cache["com"] = time.time()
         b = base()

@@ -33,11 +33,11 @@ class Catalogo:
         """[{'valor': 'ciencia ficcion', 'nombre': 'ciencia ficción', 'cantidad': 12}] ordenado por cantidad."""
         g = {}
         for t in self.titulos:
-            k = norm(t.genero)
-            if not k: continue
-            d = g.setdefault(k, {"valor": k, "nombre": t.genero, "cantidad": 0})
-            d["cantidad"] += 1
-            if d["nombre"].isascii() and not t.genero.isascii(): d["nombre"] = t.genero
+            for nombre in t.todos_generos:
+                k = norm(nombre)
+                d = g.setdefault(k, {"valor": k, "nombre": nombre, "cantidad": 0})
+                d["cantidad"] += 1
+                if d["nombre"].isascii() and not nombre.isascii(): d["nombre"] = nombre
         return sorted(g.values(), key=lambda x: -x["cantidad"])
 
     def por_id(self, id_contenido):
@@ -69,7 +69,7 @@ class Catalogo:
         res = []
         for t in self.titulos:
             if texto and norm(texto) not in norm(t.titulo): continue
-            if genero and norm(t.genero) != norm(genero): continue
+            if genero and norm(genero) not in [norm(g) for g in t.todos_generos]: continue
             if anio_desde and t.anio < anio_desde: continue
             if puntaje_min and t.puntaje_unificado < puntaje_min: continue
             if tipo and t.tipo != tipo: continue
