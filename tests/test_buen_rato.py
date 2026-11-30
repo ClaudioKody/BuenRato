@@ -48,9 +48,9 @@ class Pruebas(unittest.TestCase):
     def test_recomendacion_por_tiempo(self):
         rec = Recomendador(self.cat)
         r = rec.generar_recomendacion("30 min")
-        self.assertTrue(all(t.estimar_tiempo() <= 30 for t in r))
+        self.assertTrue(all(t.cabe_en(30) for t in r))
         r = rec.generar_recomendacion("1 a 2 horas")
-        self.assertTrue(r and all(t.estimar_tiempo() <= 120 for t in r))
+        self.assertTrue(r and all(t.cabe_en(120) for t in r))
 
     # H5
     def test_ia_solo_sugiere_del_catalogo(self):

@@ -1,6 +1,6 @@
 """Catalogo en vivo: TMDB (peliculas y series) y Open Library (libros y comics).
 Los ids son ESTABLES (offset + id de la fuente) porque Mi Lista y las resenas los guardan en la base."""
-import os, urllib.parse, zlib
+import os, time, urllib.parse, zlib
 from concurrent.futures import ThreadPoolExecutor
 from .contenido import Pelicula, Serie, Libro, Comic
 from .puntajes import Puntaje_externo
@@ -10,24 +10,38 @@ OFFSET = {"movie": 1_000_000_000, "tv": 1_100_000_000, "libro": 1_200_000_000, "
 IMG = "https://image.tmdb.org/t/p/w342"
 CAMPOS = "key,title,author_name,first_publish_year,cover_i,number_of_pages_median,ratings_average,ratings_count"
 # (consulta de Open Library, genero, formato)
-TEMAS_OL = [(f'subject:"{t}"', g, "libro") for t, g in {
+LIBROS_TEMAS = {
     "science fiction": "ciencia ficción", "fantasy": "fantasía", "mystery": "misterio", "romance": "romance",
     "history": "historia", "thriller": "suspenso", "horror": "terror", "adventure": "aventura",
     "biography": "biografía", "humor": "comedia", "young adult fiction": "juvenil", "philosophy": "filosofía",
-    "classic literature": "clásicos"}.items()] + [
+    "classic literature": "clásicos", "psychology": "psicología", "poetry": "poesía", "short stories": "cuentos",
+    "dystopia": "distopía", "crime": "policial", "war": "bélica", "science": "divulgación científica",
+    "self-help": "crecimiento personal", "travel": "viajes", "business": "negocios", "mythology": "mitología",
+    "detective and mystery stories": "policial", "magic realism": "realismo mágico", "love stories": "romance",
+    "space opera": "ciencia ficción", "political fiction": "ficción política", "essays": "ensayo"}
+TEMAS_OL = [(f'subject:"{t}"', g, "libro") for t, g in LIBROS_TEMAS.items()] + [
     ('language:spa subject:fiction', "literatura en español", "libro"),
-    ('language:spa subject:novela', "literatura en español", "libro")] + [
+    ('language:spa subject:novela', "literatura en español", "libro"),
+    ('language:spa subject:cuentos', "literatura en español", "libro"),
+    ('language:spa subject:poesia', "literatura en español", "libro")] + [
     (f'subject:"{t}"', g, "comic") for t, g in {
     "graphic novels": "novela gráfica", "superheroes": "superhéroes", "manga": "manga",
     "comic books": "cómic", "webcomics": "cómic"}.items()]
 # generos de TMDB para ampliar el abanico (id de genero)
 GENEROS_MOVIE = [35, 27, 16, 28, 10749, 18, 878, 12, 53, 80, 14, 99, 9648]
-GENEROS_TV = [35, 18, 16, 80, 10765, 9648, 10759, 99]
+GENEROS_TV = [35, 18, 16, 80, 10765, 9648, 10759, 99, 10768, 10762, 37]
+OBJETIVO = {"movie": 440, "tv": 340}     # candidatos a pedir (algo mas que el cupo, por si alguno falla)
+IDIOMAS = ["es", "fr", "it", "ja", "ko", "de", "pt"]
 
 
 def _tmdb(get, ruta, **params):
     q = urllib.parse.urlencode({"api_key": os.environ["TMDB_API_KEY"], "language": "es-AR", **params})
-    return get(f"https://api.themoviedb.org/3/{ruta}?{q}")
+    url = f"https://api.themoviedb.org/3/{ruta}?{q}"
+    try:
+        return get(url)
+    except Exception:
+        time.sleep(0.4)          # un reintento: TMDB a veces corta por limite de velocidad
+        return get(url)
 
 
 def _puntaje(c, fuente, valor, votos=0):
@@ -86,28 +100,39 @@ def _detalles(get, tipo, ids):
 
 
 def cargar_tmdb(get, destino=None):
-    """Abanico amplio de TMDB: las mejor puntuadas, las mejores por genero y las mejores en espanol.
-    Cada titulo se agrega a `destino` apenas llega (asi se puede usar lo que alcance a cargar)."""
+    """Abanico amplio de TMDB: mejor puntuadas, mejores por genero, por idioma y populares.
+    Se eligen las mejores candidatas por formato y cada titulo se agrega a `destino` apenas llega."""
     destino = destino if destino is not None else []
     tareas = []
-    for tipo, generos, minimo in (("movie", GENEROS_MOVIE, 1500), ("tv", GENEROS_TV, 400)):
-        tareas += [(tipo, f"{tipo}/top_rated", {"page": p}, 20) for p in (1, 2, 3)]
-        tareas += [(tipo, f"discover/{tipo}", {"with_genres": g, "sort_by": "vote_average.desc", "vote_count.gte": minimo}, 8) for g in generos]
-        tareas.append((tipo, f"discover/{tipo}", {"with_original_language": "es", "sort_by": "vote_average.desc", "vote_count.gte": 300}, 14))
+    for tipo, generos, minimo, tops in (("movie", GENEROS_MOVIE, 800, 8), ("tv", GENEROS_TV, 300, 6)):
+        tareas += [(tipo, f"{tipo}/top_rated", {"page": p}) for p in range(1, tops + 1)]
+        tareas += [(tipo, f"{tipo}/popular", {"page": p}) for p in (1, 2, 3)]
+        tareas += [(tipo, f"discover/{tipo}", {"with_genres": g, "sort_by": "vote_average.desc", "vote_count.gte": minimo, "page": p})
+                   for g in generos for p in (1, 2, 3)]
+        tareas += [(tipo, f"discover/{tipo}", {"with_original_language": i, "sort_by": "vote_average.desc", "vote_count.gte": 200, "page": p})
+                   for i in IDIOMAS for p in (1, 2)]
 
     def listar(t):
-        try: return t[0], [r["id"] for r in _tmdb(get, t[1], **t[2]).get("results", [])][:t[3]]
-        except Exception: return t[0], []
+        try:
+            return t[0], [(r["id"], r.get("vote_average") or 0, r.get("vote_count") or 0) for r in _tmdb(get, t[1], **t[2]).get("results", [])]
+        except Exception:
+            return t[0], []
 
     def uno(job):
         c = _detalle(get, *job)
         if c: destino.append(c)
 
-    with ThreadPoolExecutor(max_workers=16) as ex:
-        vistos, trabajos = set(), []
-        for tipo, ids in ex.map(listar, tareas):
-            for i in ids:
-                if (tipo, i) not in vistos: vistos.add((tipo, i)); trabajos.append((tipo, i))
+    with ThreadPoolExecutor(max_workers=20) as ex:
+        por_tipo = {"movie": {}, "tv": {}}
+        for tipo, filas in ex.map(listar, tareas):
+            for i, va, vc in filas:
+                if vc >= 150: por_tipo[tipo][i] = va
+        trabajos = []
+        for tipo, d in por_tipo.items():
+            mejores = sorted(d, key=lambda i: -d[i])[:OBJETIVO[tipo]]
+            trabajos += [(tipo, i) for i in mejores]
+        # se intercalan peliculas y series para que ambas lleguen aunque se corte el tiempo
+        trabajos.sort(key=lambda j: (-por_tipo[j[0]][j[1]] // 1, j[1]))
         list(ex.map(uno, trabajos))
     return destino
 
@@ -155,9 +180,9 @@ def _ol(get, **params):
     return get("https://openlibrary.org/search.json?" + urllib.parse.urlencode({**params, "fields": CAMPOS}))
 
 
-def _por_tema(get, consulta, genero, tipo, cuantos=10):
+def _por_tema(get, consulta, genero, tipo, cuantos=22):
     try:
-        docs = _ol(get, q=consulta, sort="rating", limit=30).get("docs", [])
+        docs = _ol(get, q=consulta, sort="rating", limit=60).get("docs", [])
     except Exception:
         return []
     docs = [d for d in docs if d.get("key") and d.get("title") and d.get("ratings_average") and (d.get("ratings_count") or 0) >= 3]
@@ -170,7 +195,7 @@ def cargar_openlibrary(get, destino=None):
     def tema(a):
         destino.extend(_por_tema(get, *a))
 
-    with ThreadPoolExecutor(max_workers=10) as ex:
+    with ThreadPoolExecutor(max_workers=12) as ex:
         list(ex.map(tema, TEMAS_OL))
     return destino
 
@@ -184,18 +209,25 @@ def buscar_libros(get, texto, cuantos=6):
 
 
 # ---------------- Google Books (comics e historietas) ----------------
-CONSULTAS_COMICS = [
-    ('subject:"Comics & Graphic Novels" superheroes', "superhéroes"),
-    ('subject:"Comics & Graphic Novels" manga', "manga"),
-    ('subject:"Comics & Graphic Novels" fantasy', "fantasía"),
-    ('subject:"Comics & Graphic Novels" science fiction', "ciencia ficción"),
-    ('subject:"Comics & Graphic Novels" crime', "crimen"),
-    ('subject:"Comics & Graphic Novels" autobiography', "biografía"),
-    ('subject:"Comics & Graphic Novels"', "novela gráfica"),
+_CG = 'subject:"Comics & Graphic Novels"'
+CONSULTAS_COMICS = [(f'{_CG} {t}', g) for t, g in {
+    "superheroes": "superhéroes", "manga": "manga", "fantasy": "fantasía", "science fiction": "ciencia ficción",
+    "crime": "crimen", "autobiography": "biografía", "horror": "terror", "humor": "humor", "history": "historia",
+    "romance": "romance", "adventure": "aventura", "dystopian": "distopía", "war": "bélica", "classics": "clásicos",
+    "Batman": "superhéroes", "Spider-Man": "superhéroes", "shonen": "manga", "slice of life": "cotidiano",
+    "detective": "policial", "animals": "infantil"}.items()] + [
+    (_CG, "novela gráfica"),
     ('historieta argentina', "historieta"),
     ('inauthor:Quino Mafalda', "humor"),
     ('inauthor:Liniers Macanudo', "humor"),
     ('inauthor:Oesterheld', "historieta"),
+    ('inauthor:Alberto Breccia', "historieta"),
+    ('inauthor:Hergé Tintin', "aventura"),
+    ('inauthor:Goscinny Asterix', "humor"),
+    ('inauthor:Alan Moore', "novela gráfica"),
+    ('inauthor:Neil Gaiman Sandman', "fantasía"),
+    ('inauthor:Naoki Urasawa', "manga"),
+    ('inauthor:Hayao Miyazaki', "manga"),
 ]
 
 
@@ -217,7 +249,7 @@ def cargar_googlebooks(get, destino=None):
 
     def consulta(a):
         q, genero = a
-        params = {"q": q, "maxResults": 20, "printType": "books", "orderBy": "relevance"}
+        params = {"q": q, "maxResults": 40, "printType": "books", "orderBy": "relevance"}
         if clave: params["key"] = clave
         try:
             items = get("https://www.googleapis.com/books/v1/volumes?" + urllib.parse.urlencode(params)).get("items", [])
@@ -227,8 +259,8 @@ def cargar_googlebooks(get, destino=None):
         cs = [c for c in (_volumen(i, genero) for i in items) if c]
         con = [c for c in cs if c.puntajes_externos]
         sin = [c for c in cs if not c.puntajes_externos]
-        destino.extend(con[:8] + sin[:max(0, 6 - len(con))])
+        destino.extend(con[:12] + sin[:max(0, 8 - len(con))])
 
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    with ThreadPoolExecutor(max_workers=8) as ex:
         list(ex.map(consulta, CONSULTAS_COMICS))
     return destino

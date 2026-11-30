@@ -123,7 +123,7 @@ class IAGemini(ProveedorIA):
                          headers={"x-goog-api-key": _clave("GEMINI_API_KEY")})
 
     def responder(self, mensaje, candidatos, historial=None, contexto=None):
-        lista = "\n".join(f"{c.id_contenido}|{c.titulo}|{c.anio}|{c.tipo}|{'/'.join(c.todos_generos[:2])}|{c.estimar_tiempo()}min|{c.puntaje_unificado}"
+        lista = "\n".join(f"{c.id_contenido}|{c.titulo}|{c.anio}|{c.tipo}|{'/'.join(c.todos_generos[:2])}|{('cap:%dmin|%dcap' % (c.duracion_episodio, c.episodios)) if c.tipo == 'serie' else str(c.estimar_tiempo()) + 'min'}|{c.puntaje_unificado}"
                           for c in candidatos[:110])
         previo = "\n".join(f"{h.get('rol', 'usuario')}: {str(h.get('texto', ''))[:300]}" for h in (historial or [])[-10:])
         ctx = contexto or {}
@@ -134,10 +134,11 @@ class IAGemini(ProveedorIA):
             "Sos el asistente de Buen Rato, una app que recomienda peliculas, series, libros y comics para el tiempo libre. "
             "Hablas en espanol rioplatense, con calidez y naturalidad, como un amigo que sabe mucho (maximo 3 frases).\n"
             "REGLAS:\n"
-            "- Recomenda SOLO titulos de la lista de candidatos (formato id|titulo|anio|formato|generos|duracion|puntaje 0-100). Nunca inventes titulos ni ids.\n"
+            "- Recomenda SOLO titulos de la lista de candidatos (formato id|titulo|anio|formato|generos|duracion|puntaje 0-100; en las series la duracion es de UN capitulo y cuantos capitulos tiene). Nunca inventes titulos ni ids.\n"
             "- Hasta 3 recomendaciones por respuesta; si el pedido es abierto, varia los formatos. Explica en una frase por que cada una encaja.\n"
             "- Entende pedidos libres: estado de animo ('algo para llorar'), compania ('para ver en pareja'), tiempo, genero, 'parecido a X', 'otra', 'mas corto', 'mas actual'. "
             "Si pide algo parecido a un titulo que no esta, decilo y ofrece lo mas cercano de la lista.\n"
+            "- SERIES POR CAPITULO: si el usuario tiene poco tiempo (media hora, 20 minutos...) podes proponer una serie para ver UN capitulo por dia; decile cuanto dura cada capitulo y en cuantos dias la termina.\n"
             "- Si el usuario solo conversa, saluda o agradece, respondele con simpatia y proponele que te cuente que tiene ganas de ver o leer (sin recomendar).\n"
             "- Si el pedido es ambiguo, hace UNA pregunta corta y ofrece igual 1 o 2 opciones.\n"
             "- 'chips': 3 a 5 respuestas cortas (maximo 4 palabras) que el usuario podria tocar para seguir, coherentes con lo que acabas de decir.\n"

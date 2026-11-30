@@ -26,7 +26,7 @@ class PruebasServicio(unittest.TestCase):
         self.assertEqual(index.despachar("GET", "titulo", {"id": "999"}, {})[0], 404)
         self.assertEqual(index.despachar("POST", "chat", {}, {"mensaje": ""})[0], 400)
         cod, datos = index.despachar("GET", "catalogo", {"tipo": "serie"}, {})
-        self.assertTrue(cod == 200 and all(d["tipo"] == "serie" for d in datos))
+        self.assertTrue(cod == 200 and all(d["tipo"] == "serie" for d in datos["items"]))
 
 
 if __name__ == "__main__":
@@ -47,7 +47,7 @@ class PruebaWSGI(unittest.TestCase):
         index.servicio._cache.update(cat=None, com=0)
         self.assertTrue(callable(index.app))
         st, d = self.llamar("GET", "/api/index", "accion=catalogo&tipo=libro")
-        self.assertEqual(st, "200 OK"); self.assertTrue(all(x["tipo"] == "libro" for x in d))
+        self.assertEqual(st, "200 OK"); self.assertTrue(all(x["tipo"] == "libro" for x in d["items"]))
         st, d = self.llamar("GET", "/api/top", "")
         self.assertEqual(st, "200 OK")
         st, d = self.llamar("POST", "/api/chat", "", b'{"mensaje":"tengo 3 horas"}')
@@ -58,7 +58,7 @@ class PruebaWSGI(unittest.TestCase):
 class PruebasEnVivo(unittest.TestCase):
     """Catalogo en vivo con respuestas simuladas de TMDB y Open Library (sin red)."""
     def get(self, url, **k):
-        if "top_rated" in url: return {"results": [{"id": 603}, {"id": 604}]}
+        if "top_rated" in url: return {"results": [{"id": 603, "vote_average": 8.2, "vote_count": 25000}, {"id": 604, "vote_average": 8.0, "vote_count": 900}]}
         if "/movie/603" in url:
             return {"id": 603, "title": "Matrix", "release_date": "1999-03-30", "genres": [{"name": "Ciencia ficción"}], "runtime": 136,
                     "vote_average": 8.2, "vote_count": 25000, "poster_path": "/m.jpg", "imdb_id": "tt0133093",
@@ -134,3 +134,44 @@ class PruebaGoogleBooks(unittest.TestCase):
         self.assertEqual((m.tipo, m.puntaje_unificado, m.poster), ("comic", 90.0, "https://x/y.jpg"))
         self.assertEqual(m.id_contenido, v.cargar_googlebooks(get)[0].id_contenido)      # id estable entre cargas
         self.assertTrue(1_300_000_000 <= m.id_contenido < 1_400_000_000)
+
+
+class PruebasNuevas(unittest.TestCase):
+    def setUp(self):
+        os.environ["BUEN_RATO_OFFLINE"] = "1"
+        for k in ("TMDB_API_KEY", "OMDB_API_KEY"): os.environ.pop(k, None)
+        index.servicio._cache.update(cat=None, com=0)
+
+    def test_serie_un_capitulo_por_dia(self):
+        from buen_rato.contenido import Serie
+        s = Serie(1, "X", 2020, "drama", episodios=26, duracion_episodio=55, temporadas=3)
+        self.assertTrue(s.cabe_en(60)); self.assertFalse(s.cabe_en(30))
+        self.assertEqual(s.plan(60)["dias"], 26); self.assertIsNone(s.plan(30))
+        corta = Serie(2, "Y", 2020, "comedia", episodios=10, duracion_episodio=22)
+        p = corta.plan(30)
+        self.assertEqual((p["por_dia"], p["dias"]), (1, 10))
+        self.assertEqual(corta.plan(60)["por_dia"], 2)
+        self.assertIn("cap", corta.to_dict(minutos=30)["plan"]["texto"])
+        self.assertNotIn("plan", corta.to_dict())
+
+    def test_cupos_mil_neto(self):
+        from buen_rato.catalogo import catalogo_demo, TOTAL_MAX
+        from buen_rato.contenido import Pelicula
+        c = catalogo_demo()
+        for i in range(2000): c.agregar_item(Pelicula(5000 + i, f"P{i}", 2000, "drama", duracion_min=100))
+        self.assertLessEqual(len(c.titulos), TOTAL_MAX)
+        self.assertTrue(c.agregar_item(Pelicula(99999, "Buscada", 2000, "drama"), forzar=True))
+
+    def test_inicio_similares_y_paginado(self):
+        cod, d = index.despachar("GET", "inicio", {}, {})
+        self.assertEqual(cod, 200); self.assertTrue(d["estantes"])
+        cod, r = index.despachar("GET", "catalogo", {"limite": "3", "orden": "titulo"}, {})
+        self.assertEqual(len(r["items"]), 3); self.assertGreaterEqual(r["total"], 10)
+        cod, sim = index.despachar("GET", "similares", {"id": "1"}, {})
+        self.assertEqual(cod, 200); self.assertTrue(all(x["id"] != 1 for x in sim))
+
+    def test_chat_media_hora_series(self):
+        cod, r = index.despachar("POST", "chat", {}, {"mensaje": "tengo media hora, una serie de suspenso"})
+        self.assertEqual((cod, r["minutos"]), (200, 30))
+        for s in r["sugerencias"]:      # si la serie entra de a un capitulo, trae su plan diario
+            if s["tipo"] == "serie" and s["id"] == 4: self.assertNotIn("plan", s)   # Dark: 55 min > 30

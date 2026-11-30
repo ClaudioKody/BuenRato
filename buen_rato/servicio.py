@@ -109,7 +109,7 @@ def buscar_vivo(texto):
     if os.environ.get("TMDB_API_KEY"): lotes.append(vivas.buscar_tmdb(apis.http_get, texto))
     lotes.append(vivas.buscar_libros(apis.http_get, texto))
     for lote in lotes:
-        for t in lote: c.agregar_item(t)
+        for t in lote: c.agregar_item(t, forzar=True)
 
 
 def completar_con_omdb(t):

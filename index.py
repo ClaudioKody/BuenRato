@@ -9,6 +9,7 @@ from buen_rato.db import ErrorDB                     # noqa: E402
 from buen_rato.usuario import ESTADOS, Resena, ErrorBuenRato  # noqa: E402
 import re, traceback
 from buen_rato.recomendador import Recomendador      # noqa: E402
+from buen_rato.contenido import norm as norm_        # noqa: E402
 
 
 def _int(v, d=None):
@@ -107,6 +108,17 @@ RUTAS_CUENTA = {"registro", "login", "logout", "perfil", "preferencias", "lista"
                 "lista_estado", "lista_quitar", "resena", "resena_eliminar"}
 
 
+ORDENES = {"puntaje": lambda t: -t.puntaje_unificado, "anio": lambda t: -t.anio,
+           "tiempo": lambda t: t.estimar_tiempo(), "titulo": lambda t: t.titulo.lower()}
+
+
+def _minutos(q):
+    """Minutos pedidos: numero (?minutos=30) o nombre del selector (?tiempo=30 min)."""
+    from buen_rato.recomendador import TIEMPOS
+    m = _int(q.get("minutos"))
+    return m or TIEMPOS.get(q.get("tiempo", ""))
+
+
 def despachar(metodo, ruta, q, cuerpo, token=None):
     if ruta in RUTAS_CUENTA:
         return (_cuenta(ruta, cuerpo, token) if (metodo == "POST" or ruta in ("perfil", "lista")) else (405, {"error": "Metodo no permitido"}))
@@ -136,7 +148,29 @@ def despachar(metodo, ruta, q, cuerpo, token=None):
     if ruta == "catalogo":      # H2: explorar, buscar, filtrar
         servicio.buscar_vivo(q.get("q", "").strip())          # TMDB / Open Library en vivo (si hay red y claves)
         r = cat.buscar(q.get("q", ""), q.get("genero"), _int(q.get("anio")), _int(q.get("puntaje")), q.get("tipo"))
-        return 200, [t.to_dict() for t in sorted(r, key=lambda t: -t.puntaje_unificado)]
+        r = sorted(r, key=ORDENES.get(q.get("orden"), ORDENES["puntaje"]))
+        desde, limite = max(0, _int(q.get("desde"), 0)), min(60, max(1, _int(q.get("limite"), 24)))
+        return 200, {"total": len(r), "items": [t.to_dict() for t in r[desde:desde + limite]]}
+    if ruta == "inicio":        # estantes de la pantalla principal
+        import random
+        etiquetas = {"pelicula": "Películas mejor puntuadas", "serie": "Series para maratonear", "libro": "Libros para leer", "comic": "Cómics y novelas gráficas"}
+        estantes = [{"clave": k, "titulo": v, "items": [t.to_dict() for t in cat.top10(k)]} for k, v in etiquetas.items()]
+        hoy = [t for t in cat.titulos if t.puntaje_unificado >= 75]
+        sorpresa = random.sample(hoy, min(10, len(hoy)))
+        estantes.insert(0, {"clave": "azar", "titulo": "Para descubrir hoy", "items": [t.to_dict() for t in sorpresa]})
+        cortas = [t for t in cat.titulos if t.tipo == "serie" and t.cabe_en(30) and t.puntaje_unificado >= 75]
+        cortas = random.sample(cortas, min(10, len(cortas)))
+        if cortas:
+            estantes.insert(1, {"clave": "cap", "titulo": "Un capítulo por día (30 min)", "items": [t.to_dict(minutos=30) for t in cortas]})
+        return 200, {"total": len(cat.titulos), "estantes": [e for e in estantes if e["items"]]}
+    if ruta == "similares":
+        t = servicio.resolver(_int(q.get("id")))
+        if not t: return 404, {"error": "Titulo inexistente"}
+        mios = {norm_(g) for g in t.todos_generos}
+        punt = lambda x: (len(mios & {norm_(g) for g in x.todos_generos}), x.tipo == t.tipo, x.puntaje_unificado)
+        r = [x for x in cat.titulos if x.id_contenido != t.id_contenido and mios & {norm_(g) for g in x.todos_generos}]
+        r.sort(key=punt, reverse=True)
+        return 200, [x.to_dict() for x in r[:10]]
     if ruta == "top":           # H2: Top 10 por categoria
         return 200, [t.to_dict() for t in cat.top10(q.get("tipo", "pelicula"))]
     if ruta == "titulo":        # H2: ficha con puntaje por fuente
@@ -145,11 +179,12 @@ def despachar(metodo, ruta, q, cuerpo, token=None):
         return (200, t.to_dict(True)) if t else (404, {"error": "Titulo inexistente"})
     if ruta == "recomendar":    # H4: por tiempo libre
         rec = Recomendador(cat)
-        r = rec.generar_recomendacion(q.get("tiempo", "1 a 2 horas"), q.get("tipo"), q.get("genero"), usuario=servicio.usuario_de_token(token), cantidad=_int(q.get("n"), 12))
-        return 200, [t.to_dict() for t in r]
+        r = rec.generar_recomendacion(_minutos(q) or "1 a 2 horas", q.get("tipo"), q.get("genero"), usuario=servicio.usuario_de_token(token), cantidad=_int(q.get("n"), 12))
+        mins = _minutos(q)
+        return 200, [t.to_dict(minutos=mins) for t in r]
     if ruta == "sorprendeme":   # H4
-        t = Recomendador(cat).sorprendeme(q.get("tiempo", "fin de semana"), usuario=servicio.usuario_de_token(token))
-        return (200, t.to_dict(True)) if t else (404, {"error": "Nada entra en ese tiempo"})
+        t = Recomendador(cat).sorprendeme(_minutos(q) or "fin de semana", usuario=servicio.usuario_de_token(token))
+        return (200, t.to_dict(True, minutos=_minutos(q))) if t else (404, {"error": "Nada entra en ese tiempo"})
     if ruta == "chat" and metodo == "POST":   # H5: asistente de IA
         msg = (cuerpo.get("mensaje") or "").strip()
         if not msg or len(msg) > 500: return 400, {"error": "Mensaje vacio o demasiado largo"}
@@ -164,17 +199,20 @@ def despachar(metodo, ruta, q, cuerpo, token=None):
                 r = servicio.asistente(simulada=True).enviar_mensaje(usuario, msg, hist)
             except Exception:
                 return 502, {"error": "El asistente no esta disponible ahora. Proba de nuevo."}
-        return 200, {"aviso": r["aviso"], "texto": r["texto"], "chips": r["chips"], "sugerencias": [{**t.to_dict(), "motivo": m} for t, m in r["sugerencias"]]}
+        return 200, {"aviso": r["aviso"], "texto": r["texto"], "chips": r["chips"], "minutos": r.get("minutos"),
+                     "sugerencias": [{**t.to_dict(minutos=r.get("minutos")), "motivo": m} for t, m in r["sugerencias"]]}
     return 404, {"error": "Ruta inexistente"}
 
 
 def _estatico(path, start_response):
     import mimetypes
     carpeta = os.path.join(RAIZ, "public")
+    if path == "/favicon.ico": path = "/favicon.svg"
     f = os.path.normpath(os.path.join(carpeta, "index.html" if path in ("", "/") else path.lstrip("/")))
     if not f.startswith(carpeta) or not os.path.isfile(f):
         start_response("404 Not Found", [("Content-Type", "text/plain; charset=utf-8")]); return [b"No encontrado"]
-    start_response("200 OK", [("Content-Type", mimetypes.guess_type(f)[0] or "application/octet-stream")])
+    tipo = {".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}.get(os.path.splitext(f)[1]) or mimetypes.guess_type(f)[0] or "application/octet-stream"
+    start_response("200 OK", [("Content-Type", tipo), ("Cache-Control", "public, max-age=86400" if not f.endswith(".html") else "no-cache")])
     with open(f, "rb") as fh: return [fh.read()]
 
 

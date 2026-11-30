@@ -2,6 +2,9 @@
 <html lang="es"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0F0D2E"><title>Buen Rato · tu guía para el tiempo libre</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
+<meta name="description" content="Películas, series, libros y cómics bien puntuados, elegidos según el tiempo libre que tengas.">
 <style>
 :root{--bg:#0F0D2E;--bg2:#1A1750;--card:#1C1959;--line:#2E2A7A;--tx:#F4F3FF;--mu:#A9A6D6;--am:#FFB52E;--vi:#7C6CFF;--ok:#4ADE80;--co:#FF6B6B;
 --h1:#F25C5C;--h2:#F5A04A;--h3:#F2CB4B;--h4:#5FD35F;--h5:#B24FE8;--r:16px}
@@ -83,6 +86,15 @@ nav svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;st
 nav button.on{color:#fff}nav button.on:before{content:"";position:absolute;top:-7px;width:26px;height:4px;border-radius:0 0 4px 4px;background:var(--c)}
 .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#fff;color:#241c85;padding:11px 18px;border-radius:30px;font-weight:700;font-size:14px;z-index:99;box-shadow:0 8px 28px #0007;opacity:0;pointer-events:none;transition:.25s}.toast.on{opacity:1;bottom:104px}
 footer{max-width:980px;margin:24px auto 0;padding:0 16px;color:#7f7bb8;font-size:11.5px;text-align:center;line-height:1.5}
+.shelf{margin:4px 0 18px}.shelf h3{margin:0 0 8px;font-size:16.5px;display:flex;align-items:center;gap:8px}.shelf h3 small{font-weight:400;color:var(--mu);font-size:12px}
+.rail{display:flex;gap:11px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px 2px 8px;scrollbar-width:none}.rail::-webkit-scrollbar{display:none}
+.rail .card{flex:none;width:136px;scroll-snap-align:start}@media(min-width:640px){.rail .card{width:156px}}
+.pl{color:var(--am)!important;font-weight:600}
+.banner{background:#ffffff10;border:1px dashed var(--line);border-radius:12px;padding:8px 12px;margin:0 0 10px;font-size:12.5px;color:var(--mu)}
+.sort{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:7px 9px;font-size:13px}
+.nota{background:linear-gradient(120deg,#ffb52e22,#7c6cff22);border:1px solid var(--line);border-radius:14px;padding:11px 14px;margin:0 0 12px;font-size:13.5px;line-height:1.45;color:#e6e3ff}
+.serie{background:#ffffff0d;border-radius:12px;padding:10px 12px;margin:8px 0;font-size:13.5px;line-height:1.5}.serie b{color:var(--am)}
+.more{display:block;margin:16px auto 4px}
 </style></head><body>
 <header><div class="logo">😊</div><div><h1>Buen Rato</h1><small>tu guía para el tiempo libre</small></div><div class="sp"></div><button class="avatar" id="av" onclick="ir('cuenta')">Ingresar</button></header>
 <main>
@@ -90,13 +102,16 @@ footer{max-width:980px;margin:24px auto 0;padding:0 16px;color:#7f7bb8;font-size
   <div class="hero"><h2>¿Qué hacemos hoy?</h2><p>Películas, series, libros y cómics bien puntuados, elegidos según el tiempo que tengas.</p>
     <div class="quick"><button onclick="rapido('30 min')">⏱️ Tengo 30 min</button><button onclick="sorprender()">🎲 Sorprendeme</button><button onclick="ir('ia')">✨ Preguntale a la IA</button></div></div>
   <div class="search">🔎<input id="q" placeholder="Buscar películas, series, libros o cómics" oninput="deb()" autocomplete="off"></div>
+  <div class="banner" id="banner" style="display:none"></div>
   <div class="chips" id="ftipo"></div><div class="chips" id="fgen"></div>
-  <div class="bar2"><span class="c" id="cuenta_res"></span><button class="btn alt" onclick="top10()">🏆 Top 10</button></div>
-  <div class="grid" id="res"></div>
+  <div id="inicio"></div>
+  <div class="bar2"><span class="c" id="cuenta_res"></span><span style="display:flex;gap:6px"><select class="sort" id="orden" onchange="explorar()" aria-label="Ordenar"><option value="puntaje">Mejor puntuados</option><option value="anio">Más nuevos</option><option value="tiempo">Más cortos</option><option value="titulo">A–Z</option></select><button class="btn alt" onclick="top10()">🏆 Top 10</button></span></div>
+  <div class="grid" id="res"></div><button class="btn alt more" id="mas" style="display:none" onclick="masRes()">Ver más</button>
 </section>
 <section id="lista"><h2>Mi Lista</h2>
   <div class="seg" id="seg"></div><div id="mi"></div></section>
 <section id="tiempo"><h2>¿Cuánto tiempo tenés?</h2>
+  <div class="nota" id="nota_t"></div>
   <div class="chips" id="ttime"></div><div class="chips" id="ttipo"></div>
   <button class="btn am full" onclick="sorprender()" style="margin:4px 0 14px">🎲 Sorprendeme</button>
   <div class="grid" id="rec"></div></section>
@@ -122,7 +137,7 @@ const TIPO={pelicula:{n:'Película',e:'🎬',c:'#6C5CE7'},serie:{n:'Serie',e:'�
 const SEC={explorar:['Explorar','--h2','<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>'],lista:['Mi Lista','--h3','<path d="M6 3h12v18l-6-4-6 4z"/>'],tiempo:['Mi tiempo','--h4','<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],ia:['Asistente','--h5','<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17l.7 1.8 1.8.7-1.8.7L19 22l-.7-1.8-1.8-.7 1.8-.7z"/>'],cuenta:['Cuenta','--h1','<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>']};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cap=s=>s?s[0].toUpperCase()+s.slice(1):'';
-const horas=m=>m>=60?`${Math.floor(m/60)} h${m%60?' '+m%60+' min':''}`:`${m} min`;
+const horas=m=>!m?'–':m>=60?`${Math.floor(m/60)} h${m%60?' '+m%60+' min':''}`:`${m} min`;
 const getT=()=>{try{return localStorage.getItem('token')}catch{return null}},setT=t=>{try{t?localStorage.setItem('token',t):localStorage.removeItem('token')}catch{}};
 let enLista={},ftipo='',fgen='',ttime='1 a 2 horas',ttipo='',segSel='pendiente',hist=[],timer,estrellas=5;
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2600)}
@@ -138,7 +153,7 @@ const color=p=>p>=80?'#4ADE80':p>=65?'#FFB52E':'#FF6B6B';
 const ring=p=>p>0?`<span class="ring" style="--p:${p};--c:${color(p)}"><b>${Math.round(p)}</b></span>`:`<span class="ring nr"><b>–</b></span>`;
 const poster=t=>`<div class="poster" style="--g:${TIPO[t.tipo].c}"><span class="ph">${TIPO[t.tipo].e}</span>${t.poster?`<img loading="lazy" src="${esc(t.poster)}" alt="" onerror="this.remove()">`:''}`;
 const tarjeta=t=>`<article class="card" onclick="abrir(${t.id})">${poster(t)}<span class="tag">${TIPO[t.tipo].n}</span>${ring(t.puntaje)}</div>
-<div class="info"><h3>${esc(t.titulo)}</h3><p>${t.anio||''} · ${esc(cap((t.generos||[t.genero]).slice(0,2).join(', ')))} · ${horas(t.tiempo_min)}</p></div></article>`;
+<div class="info"><h3>${esc(t.titulo)}</h3><p>${t.anio||''} · ${esc(cap((t.generos||[t.genero]).slice(0,2).join(', ')))} · ${horas(t.tiempo_min)}</p>${t.plan?`<p class="pl">📅 ${esc(t.plan.texto)}</p>`:''}</div></article>`;
 const esqueleto=(id,n=8)=>$(id).innerHTML=Array(n).fill('<div class="sk"></div>').join('');
 const vacio=(msg)=>`<div class="empty"><big>🍿</big>${msg}</div>`;
 function pintar(id,arr,msg='No encontré nada con esos filtros.'){$(id).innerHTML=arr.length?arr.map(tarjeta).join(''):vacio(msg)}
@@ -149,18 +164,24 @@ function setGen(v){fgen=v;cargarGeneros(true);explorar()}
 let GEN=[];
 async function cargarGeneros(solo){if(!solo)try{GEN=await api('generos')}catch{}chips('fgen',[['','Todos los géneros'],...GEN.map(g=>[g.valor,cap(g.nombre)])],fgen,'setGen')}
 const deb=()=>{clearTimeout(timer);timer=setTimeout(explorar,380)};
-async function explorar(){esqueleto('res');const p=new URLSearchParams({q:$('q').value.trim(),tipo:ftipo,genero:fgen});[...p].forEach(([k,v])=>{if(!v)p.delete(k)});
- try{const r=await api('catalogo?'+p);$('cuenta_res').textContent=r.length+' títulos';pintar('res',r)}catch(e){$('res').innerHTML=vacio(esc(e.message))}}
-async function top10(){esqueleto('res',4);const t=ftipo||'pelicula';try{const r=await api('top?tipo='+t);$('cuenta_res').textContent='Top 10 · '+TIPO[t].n+'s';pintar('res',r)}catch(e){toast(e.message)}}
+let pag=0,PAG=24,modoTop=false;
+function params(){const p=new URLSearchParams({q:$('q').value.trim(),tipo:ftipo,genero:fgen,orden:$('orden').value,limite:PAG,desde:pag*PAG});[...p].forEach(([k,v])=>{if(!v)p.delete(k)});return p}
+async function inicio(){const filtrando=$('q').value.trim()||ftipo||fgen;$('inicio').style.display=filtrando?'none':'';if(filtrando||$('inicio').dataset.ok)return;
+ try{const r=await api('inicio');$('inicio').dataset.ok=1;$('inicio').innerHTML=r.estantes.map(e=>`<div class="shelf"><h3>${esc(e.titulo)}${e.clave==='cap'?'<small>media hora al día alcanza</small>':''}</h3><div class="rail">${e.items.map(tarjeta).join('')}</div></div>`).join('')+`<h3 style="margin:6px 0 0">Todo el catálogo <small style="font-weight:400;color:var(--mu);font-size:12px">${r.total} títulos</small></h3>`}catch{}}
+async function explorar(){modoTop=false;pag=0;inicio();esqueleto('res');$('mas').style.display='none';
+ try{const r=await api('catalogo?'+params());$('cuenta_res').textContent=r.total+' títulos';pintar('res',r.items);$('mas').style.display=r.items.length<r.total?'':'none'}catch(e){$('res').innerHTML=vacio(esc(e.message))}}
+async function masRes(){pag++;const b=$('mas');b.disabled=true;try{const r=await api('catalogo?'+params());$('res').insertAdjacentHTML('beforeend',r.items.map(tarjeta).join(''));b.style.display=(pag+1)*PAG<r.total?'':'none'}catch(e){toast(e.message)}b.disabled=false}
+async function top10(){esqueleto('res',4);const t=ftipo||'pelicula';try{const r=await api('top?tipo='+t);$('cuenta_res').textContent='Top 10 · '+TIPO[t].n+'s';$('mas').style.display='none';pintar('res',r)}catch(e){toast(e.message)}}
 /* ficha */
 async function abrir(id){$('sheet').innerHTML='<div class="sk" style="height:300px"></div>';$('ov').classList.add('on');document.body.style.overflow='hidden';
  try{const t=await api('titulo?id='+id);estrellas=5;const fu=t.fuentes||[];const en=enLista[id];
   $('sheet').innerHTML=`<div class="top">${poster(t)}</div><div><h2>${esc(t.titulo)}</h2><div class="meta"><span class="pill">${TIPO[t.tipo].e} ${TIPO[t.tipo].n}</span><span class="pill">${t.anio||''}</span>${(t.generos||[t.genero]).map(g=>`<span class="pill">${esc(cap(g))}</span>`).join('')}<span class="pill">⏱ ${horas(t.tiempo_min)}</span></div></div><button class="x" onclick="cerrar()">✕</button></div>
   <div class="score">${ring(t.puntaje)}<div class="src"><div style="font-weight:700;color:#fff">Puntaje Buen Rato</div>${fu.map(f=>`<div><span>${esc(f.fuente)}</span><i class="bar"><i style="width:${f.valor}%"></i></i><em>${Math.round(f.valor)}</em></div>`).join('')||'<div style="color:var(--mu)">Aún sin puntajes externos</div>'}${t.resenas?`<div><span>Comunidad</span><em style="width:auto">${t.resenas} reseñas</em></div>`:''}</div></div>
-  <p class="sin">${esc(t.sinopsis)||'Sin sinopsis disponible.'}</p><p class="aviso">${esc(t.ficha.split('\n').slice(1).join(' · '))}</p>
+  <p class="sin">${esc(t.sinopsis)||'Sin sinopsis disponible.'}</p>${t.serie?`<div class="serie">📺 <b>${t.serie.temporadas}</b> temporada${t.serie.temporadas>1?'s':''} · <b>${t.serie.episodios}</b> capítulos de <b>${t.serie.ep_min} min</b>.<br>${t.serie.ep_min<=30?'Con media hora por día, un capítulo diario y la terminás en '+t.serie.episodios+' días.':'Con '+horas(t.serie.ep_min)+' por día ves un capítulo y la terminás en '+t.serie.episodios+' días.'}</div>`:''}<p class="aviso">${esc(t.ficha.split('\n').slice(1).join(' · '))}</p>
   <button class="btn ${en?'alt':''} full" id="bl" onclick="agregar(${id})">${en?'✓ En tu lista':'＋ Agregar a Mi Lista'}</button>
   <div class="lbl">Tu reseña</div><div class="stars" id="st">${[1,2,3,4,5].map(n=>`<button class="on" onclick="est(${n})">★</button>`).join('')}</div>
-  <input class="in" id="com" maxlength="300" placeholder="¿Qué te pareció? (opcional)"><button class="btn alt full" onclick="resenar(${id})">Publicar reseña</button>`}
+  <input class="in" id="com" maxlength="300" placeholder="¿Qué te pareció? (opcional)"><button class="btn alt full" onclick="resenar(${id})">Publicar reseña</button><div class="lbl">Parecidos</div><div class="rail" id="simil"></div>`;
+  api('similares?id='+id).then(r=>{const e=$('simil');if(e)e.innerHTML=r.length?r.map(x=>tarjeta(x).replace('onclick="abrir(','onclick="abrir(')).join(''):'<span class="aviso">Sin parecidos por ahora.</span>'}).catch(()=>{})}
  catch(e){cerrar();toast(e.message)}}
 function cerrar(){$('ov').classList.remove('on');document.body.style.overflow=''}
 function est(n){estrellas=n;[...$('st').children].forEach((b,i)=>b.classList.toggle('on',i<n))}
@@ -182,9 +203,10 @@ async function estado(id,e){try{await post('lista_estado',{contenido_id:id,estad
 async function quitar(id){try{await post('lista_quitar',{contenido_id:id});pintarLista()}catch(x){toast(x.message)}}
 /* tiempo */
 const TIEMPOS=[['30 min','⏱ 30 min'],['1 a 2 horas','🕐 1 a 2 horas'],['fin de semana','🏖 Fin de semana']];
+const NOTA={'30 min':'⏱ <b>Media hora por día:</b> las películas largas quedan afuera, pero las <b>series entran de a un capítulo por día</b>. Cada tarjeta te dice cuántos días te lleva terminarla.','1 a 2 horas':'🕐 Hasta 2 horas: películas, cómics cortos y series, con varios capítulos por día cuando entran.','fin de semana':'🏖 Un fin de semana largo: maratones, libros enteros y series completas.'};
 function setTT(v){ttipo=v;recomendar()}
 function rapido(t){ttime=t;ir('tiempo')}
-async function recomendar(){chips('ttime',TIEMPOS,ttime,'setTime');chips('ttipo',TIPOS,ttipo,'setTT');esqueleto('rec',6);
+async function recomendar(){$('nota_t').innerHTML=NOTA[ttime]||'';chips('ttime',TIEMPOS,ttime,'setTime');chips('ttipo',TIPOS,ttipo,'setTT');esqueleto('rec',6);
  const p=new URLSearchParams({tiempo:ttime,tipo:ttipo});if(!ttipo)p.delete('tipo');
  try{pintar('rec',await api('recomendar?'+p),'Nada entra en ese tiempo con ese formato. Probá con más tiempo.')}catch(e){$('rec').innerHTML=vacio(esc(e.message))}}
 function setTime(v){ttime=v;recomendar()}
@@ -209,7 +231,7 @@ async function salir(){try{await post('logout',{})}catch{}setT(null);enLista={};
 async function guardarPref(){try{await post('preferencias',{generos:$('pref').value.split(',').map(s=>s.trim()).filter(Boolean)});toast('Preferencias guardadas')}catch(e){toast(e.message)}}
 async function sesion(){const t=getT();$('form').style.display=t?'none':'';$('logueado').style.display=t?'':'none';$('av').textContent='Ingresar';
  if(t){try{const p=await api('perfil');$('quien').textContent='Hola, '+p.nombre+' 👋';$('av').textContent=p.nombre.split(' ')[0];$('pref').value=(p.generos_favoritos||[]).join(', ');await cargarLista()}catch{}}}
-api('estado').then(e=>{const c=e.apis.catalogo_en_vivo;$('estado').textContent=`Cuentas: ${e.base?'activas':'modo demo'} · IA: ${e.ia}${c?` · En vivo: ${Object.values(c).reduce((a,b)=>a+b,0)} títulos`:''}`}).catch(()=>{});
+api('estado').then(e=>{const c=e.apis.catalogo_en_vivo;if((e.apis.nota||'').includes('segundo plano')){const b=$('banner');b.style.display='';b.textContent='⏳ Todavía estamos cargando más títulos. Si buscás y no aparece algo, probá en unos segundos.'}$('estado').textContent=`Cuentas: ${e.base?'activas':'modo demo'} · IA: ${e.ia}${c?` · En vivo: ${Object.values(c).reduce((a,b)=>a+b,0)} títulos`:''}`}).catch(()=>{});
 ir('explorar');chips('ftipo',TIPOS,'','setTipo');cargarGeneros().then(()=>0);sesion().then(explorar);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')cerrar()});
 </script></body></html>
