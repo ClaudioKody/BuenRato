@@ -175,3 +175,20 @@ class PruebasNuevas(unittest.TestCase):
         self.assertEqual((cod, r["minutos"]), (200, 30))
         for s in r["sugerencias"]:      # si la serie entra de a un capitulo, trae su plan diario
             if s["tipo"] == "serie" and s["id"] == 4: self.assertNotIn("plan", s)   # Dark: 55 min > 30
+
+
+class PruebasPlataformas(unittest.TestCase):
+    def test_donde_ver_y_filtro(self):
+        from buen_rato import fuentes_vivas as v
+        from buen_rato.catalogo import catalogo_demo
+        d = {"id": 9, "title": "Peli", "release_date": "2020-01-01", "genres": [{"name": "Drama"}], "runtime": 100, "vote_average": 8,
+             "watch/providers": {"results": {"AR": {"link": "https://x", "flatrate": [{"provider_name": "Netflix", "logo_path": "/n.png"}],
+                                                    "rent": [{"provider_name": "Apple TV"}]}}}}
+        p = v.pelicula_desde(d)
+        self.assertEqual(p.plataformas, ["Netflix"]); self.assertEqual(p.to_dict()["plat"], ["Netflix"])
+        self.assertTrue(p.to_dict(True)["donde"]["rent"])
+        c = catalogo_demo(); c.agregar_item(p)
+        self.assertEqual([t.titulo for t in c.buscar(plataforma="netflix")], ["Peli"])
+        self.assertEqual(c.plataformas()[0]["nombre"], "Netflix")
+        sin = v.pelicula_desde({"id": 10, "title": "Otra", "genres": []})
+        self.assertIsNone(sin.donde); self.assertNotIn("plat", sin.to_dict())

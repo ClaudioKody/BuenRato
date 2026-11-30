@@ -27,6 +27,8 @@ class Contenido(ABC):
     generos_extra: list = field(default_factory=list)       # otros generos (multi-genero)
     poster: str = ""                                       # URL de la tapa o poster
     comunidad: tuple = None                                 # (cantidad, promedio 1-5) leido de la base
+    donde: dict = None                                      # donde verlo: {'region','link','flatrate':[{'n','logo'}],'rent':[],'buy':[]}
+    enlace: str = ""                                        # pagina del libro/comic en su fuente
 
     tipo = "contenido"
 
@@ -47,6 +49,11 @@ class Contenido(ABC):
         return None
 
     @property
+    def plataformas(self):
+        """Nombres de las plataformas donde se ve por suscripcion (sin repetir)."""
+        return [x['n'] for x in (self.donde or {}).get('flatrate', [])]
+
+    @property
     def todos_generos(self):
         return [g for g in [self.genero, *self.generos_extra] if g]
 
@@ -55,8 +62,9 @@ class Contenido(ABC):
              'genero': self.genero, 'generos': self.todos_generos[:3], 'poster': self.poster, 'tiempo_min': self.estimar_tiempo(), 'puntaje': self.puntaje_unificado}
         pl = self.plan(minutos) if minutos else None
         if pl: d['plan'] = pl
+        if self.donde and self.donde.get('flatrate'): d['plat'] = [x['n'] for x in self.donde['flatrate'][:2]]
         if detalle:
-            d.update(sinopsis=self.sinopsis, serie=self._serie(), ficha=self.mostrar_ficha(),
+            d.update(sinopsis=self.sinopsis, serie=self._serie(), donde=self.donde, enlace=self.enlace, ficha=self.mostrar_ficha(),
                      fuentes=[{'fuente': p.fuente.nombre_fuente, 'valor': p.valor_normalizado} for p in self.puntajes_externos],
                      resenas=len(self.resenas))
         return d

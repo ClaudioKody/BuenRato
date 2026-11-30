@@ -145,9 +145,11 @@ def despachar(metodo, ruta, q, cuerpo, token=None):
                      "base": bool(servicio.base())}
     if ruta == "generos":       # chips de genero reales del catalogo
         return 200, cat.generos()[:24]
+    if ruta == "plataformas":   # plataformas de streaming con mas titulos (para filtrar)
+        return 200, cat.plataformas()[:14]
     if ruta == "catalogo":      # H2: explorar, buscar, filtrar
         servicio.buscar_vivo(q.get("q", "").strip())          # TMDB / Open Library en vivo (si hay red y claves)
-        r = cat.buscar(q.get("q", ""), q.get("genero"), _int(q.get("anio")), _int(q.get("puntaje")), q.get("tipo"))
+        r = cat.buscar(q.get("q", ""), q.get("genero"), _int(q.get("anio")), _int(q.get("puntaje")), q.get("tipo"), q.get("plataforma"))
         r = sorted(r, key=ORDENES.get(q.get("orden"), ORDENES["puntaje"]))
         desde, limite = max(0, _int(q.get("desde"), 0)), min(60, max(1, _int(q.get("limite"), 24)))
         return 200, {"total": len(r), "items": [t.to_dict() for t in r[desde:desde + limite]]}
