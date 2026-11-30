@@ -11,9 +11,9 @@ FUENTES = {
 }
 
 
-# Cupos de la carga en vivo: suman 1000 titulos en total (incluidos los de ejemplo)
-CUPOS = {"pelicula": 380, "serie": 290, "libro": 200, "comic": 130}
-TOTAL_MAX = 1000
+# Cupos de la carga en vivo: 1530 titulos en total (incluidos los de ejemplo); mas cine y series, que son lo que mas se busca
+CUPOS = {"pelicula": 700, "serie": 500, "libro": 200, "comic": 130}
+TOTAL_MAX = 1600
 
 
 class Catalogo:
@@ -49,6 +49,14 @@ class Catalogo:
                 if d["nombre"].isascii() and not nombre.isascii(): d["nombre"] = nombre
         return sorted(g.values(), key=lambda x: -x["cantidad"])
 
+    def plataformas(self):
+        """[{'nombre','logo','cantidad'}] de las plataformas con mas titulos."""
+        d = {}
+        for t in self.titulos:
+            for x in (t.donde or {}).get('flatrate', []):
+                e = d.setdefault(norm(x['n']), {"nombre": x['n'], "logo": x.get('logo', ''), "cantidad": 0}); e["cantidad"] += 1
+        return sorted(d.values(), key=lambda e: -e["cantidad"])
+
     def por_id(self, id_contenido):
         return next((t for t in self.titulos if t.id_contenido == id_contenido), None)
 
@@ -74,7 +82,7 @@ class Catalogo:
 
     def por_categoria(self, tipo): return [t for t in self.titulos if t.tipo == tipo]
 
-    def buscar(self, texto="", genero=None, anio_desde=None, puntaje_min=None, tipo=None):
+    def buscar(self, texto="", genero=None, anio_desde=None, puntaje_min=None, tipo=None, plataforma=None):
         res = []
         for t in self.titulos:
             if texto and norm(texto) not in norm(t.titulo): continue
@@ -82,6 +90,7 @@ class Catalogo:
             if anio_desde and t.anio < anio_desde: continue
             if puntaje_min and t.puntaje_unificado < puntaje_min: continue
             if tipo and t.tipo != tipo: continue
+            if plataforma and norm(plataforma) not in [norm(x) for x in t.plataformas]: continue
             res.append(t)
         return res
 
