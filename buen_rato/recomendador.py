@@ -25,7 +25,7 @@ class Recomendador:
 
     def filtrar_por_tiempo(self, minutos, tipo=None, genero=None):
         return [t for t in self.catalogo.titulos
-                if t.estimar_tiempo() <= minutos
+                if t.cabe_en(minutos)
                 and (not tipo or t.tipo == tipo)
                 and (not genero or norm(genero) in [norm(g) for g in t.todos_generos])]
 
@@ -69,6 +69,12 @@ class ProveedorIA:
         raise NotImplementedError
 
 
+def _motivo(c, minutos=None):
+    pl = c.plan(minutos) if minutos else None
+    if pl: return f"{c.genero.capitalize()}: {pl['texto']}. {c.puntaje_unificado}/100."
+    return f"{c.genero.capitalize()}, {c.estimar_tiempo()} min, {c.puntaje_unificado}/100."
+
+
 class IASimulada(ProveedorIA):
     """Simula la IA sin red: elige hasta 3 variados del catalogo validado y explica el motivo."""
     def responder(self, mensaje, candidatos, historial=None, contexto=None):
@@ -80,7 +86,7 @@ class IASimulada(ProveedorIA):
             return {"respuesta": "No encontré nada con eso. Probá con más tiempo u otro formato.", "ids": [], "motivo": {}, "chips": CHIPS_BASE[:4]}
         intro = "No tenía justo eso, pero mirá estas opciones:" if (contexto or {}).get("relajado") else "Mirá lo que encontré para vos:"
         return {"respuesta": intro, "ids": [c.id_contenido for c in elegidos],
-                "motivo": {c.id_contenido: f"{c.genero.capitalize()}, {c.estimar_tiempo()} min, {c.puntaje_unificado}/100." for c in elegidos},
+                "motivo": {c.id_contenido: _motivo(c, (contexto or {}).get("minutos")) for c in elegidos},
                 "chips": CHIPS_BASE[:5]}
 
 
@@ -118,7 +124,7 @@ class Asistente_IA:
 
         def pool(min_, tipo_, gen_, ex=vistos):
             return [t for t in cat.titulos if t.id_contenido not in ex
-                    and (not min_ or t.estimar_tiempo() <= min_) and (not tipo_ or t.tipo == tipo_)
+                    and (not min_ or t.cabe_en(min_)) and (not tipo_ or t.tipo == tipo_)
                     and (not gen_ or norm(gen_) in [norm(g) for g in t.todos_generos])]
 
         p, relajado = pool(minutos, tipo, genero), False
@@ -137,7 +143,7 @@ class Asistente_IA:
         # validacion: se descarta cualquier sugerencia que no exista en el catalogo
         sugeridos = [validos[i] for i in r.get("ids", []) if i in validos][:3]
         chips = [str(c)[:40] for c in r.get("chips", []) if str(c).strip()][:5] or CHIPS_BASE[:4]
-        resp = {"aviso": AVISO_IA, "texto": r.get("respuesta", ""), "chips": chips,
+        resp = {"aviso": AVISO_IA, "texto": r.get("respuesta", ""), "chips": chips, "minutos": ctx.get("minutos"),
                 "sugerencias": [(s, r.get("motivo", {}).get(s.id_contenido, "")) for s in sugeridos]}
         self.historial.append((mensaje, resp)); return resp
 

@@ -38,15 +38,25 @@ class Contenido(ABC):
     def mostrar_ficha(self) -> str:
         """Ficha especifica de cada formato (polimorfismo 2)."""
 
+    def cabe_en(self, minutos) -> bool:
+        """True si se puede consumir en `minutos` (de una sentada)."""
+        return self.estimar_tiempo() <= minutos
+
+    def plan(self, minutos):
+        """Plan por sesiones; solo las series lo usan (un capitulo por dia)."""
+        return None
+
     @property
     def todos_generos(self):
         return [g for g in [self.genero, *self.generos_extra] if g]
 
-    def to_dict(self, detalle=False):
+    def to_dict(self, detalle=False, minutos=None):
         d = {'id': self.id_contenido, 'tipo': self.tipo, 'titulo': self.titulo, 'anio': self.anio,
              'genero': self.genero, 'generos': self.todos_generos[:3], 'poster': self.poster, 'tiempo_min': self.estimar_tiempo(), 'puntaje': self.puntaje_unificado}
+        pl = self.plan(minutos) if minutos else None
+        if pl: d['plan'] = pl
         if detalle:
-            d.update(sinopsis=self.sinopsis, ficha=self.mostrar_ficha(),
+            d.update(sinopsis=self.sinopsis, serie=self._serie(), ficha=self.mostrar_ficha(),
                      fuentes=[{'fuente': p.fuente.nombre_fuente, 'valor': p.valor_normalizado} for p in self.puntajes_externos],
                      resenas=len(self.resenas))
         return d
@@ -69,6 +79,9 @@ class Contenido(ABC):
             total += comunidad * peso_com
             peso_total += peso_com
         return round(total / peso_total, 1) if peso_total else 0.0
+
+    def _serie(self):
+        return None
 
     def _base(self) -> str:
         return (f"{self.titulo} ({self.anio}) - {self.genero} | "
@@ -96,6 +109,22 @@ class Serie(Contenido):
     tipo = "serie"
 
     def estimar_tiempo(self): return self.episodios * self.duracion_episodio
+
+    def _serie(self):
+        return {'ep_min': self.duracion_episodio, 'episodios': self.episodios, 'temporadas': self.temporadas}
+
+    def cabe_en(self, minutos):
+        """Una serie entra si un CAPITULO cabe en el tiempo disponible (se mira de a un capitulo por dia);
+        con tiempos largos (fin de semana) se pide que entre completa."""
+        return self.duracion_episodio <= minutos if minutos <= 120 else self.estimar_tiempo() <= minutos
+
+    def plan(self, minutos):
+        if not minutos or self.duracion_episodio > minutos: return None
+        por_dia = max(1, minutos // max(1, self.duracion_episodio))
+        dias = -(-self.episodios // por_dia)
+        return {'ep_min': self.duracion_episodio, 'por_dia': por_dia, 'dias': dias, 'episodios': self.episodios,
+                'temporadas': self.temporadas,
+                'texto': f"{por_dia} cap{'s' if por_dia > 1 else ''}/día de {self.duracion_episodio} min · {dias} día{'s' if dias != 1 else ''}"}
     def mostrar_ficha(self):
         return f"{self._base()}\n  {self.temporadas} temporadas, {self.episodios} episodios | {self.plataforma}"
 

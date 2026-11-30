@@ -11,6 +11,11 @@ FUENTES = {
 }
 
 
+# Cupos de la carga en vivo: suman 1000 titulos en total (incluidos los de ejemplo)
+CUPOS = {"pelicula": 380, "serie": 290, "libro": 200, "comic": 130}
+TOTAL_MAX = 1000
+
+
 class Catalogo:
     def __init__(self):
         self.titulos = []
@@ -24,9 +29,12 @@ class Catalogo:
             contenido.puntajes_externos.append(Puntaje_externo(self._pid, f, f.normalizar_puntaje(valor), 1000))
         self.titulos.append(contenido); return contenido
 
-    def agregar_item(self, contenido):
-        """Agrega un titulo ya armado (catalogo en vivo). Evita duplicados por id y por titulo."""
-        if self.por_id(contenido.id_contenido) or any(norm(t.titulo) == norm(contenido.titulo) and t.tipo == contenido.tipo for t in self.titulos):
+    def agregar_item(self, contenido, forzar=False):
+        """Agrega un titulo ya armado (catalogo en vivo). Evita duplicados por id y por titulo.
+        Respeta los cupos por formato (1000 en total), salvo `forzar` (busquedas del usuario)."""
+        if not contenido.titulo or self.por_id(contenido.id_contenido) or any(norm(t.titulo) == norm(contenido.titulo) and t.tipo == contenido.tipo for t in self.titulos):
+            return False
+        if not forzar and (len(self.titulos) >= TOTAL_MAX or sum(1 for t in self.titulos if t.tipo == contenido.tipo) >= CUPOS.get(contenido.tipo, 0)):
             return False
         self.titulos.append(contenido); return True
 
