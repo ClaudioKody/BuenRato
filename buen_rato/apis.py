@@ -119,20 +119,31 @@ class IAGemini(ProveedorIA):
     def _llamar(self, prompt):
         return self.post(f"{self.URL}/models/{self.modelo}:generateContent",
                          {"contents": [{"parts": [{"text": prompt}]}],
-                          "generationConfig": {"responseMimeType": "application/json", "temperature": 0.8}},
+                          "generationConfig": {"responseMimeType": "application/json", "temperature": 0.9}},
                          headers={"x-goog-api-key": _clave("GEMINI_API_KEY")})
 
-    def responder(self, mensaje, candidatos, historial=None):
-        lista = "\n".join(f"{c.id_contenido}: {c.titulo} ({c.anio}, {c.tipo}, {c.genero}, {c.estimar_tiempo()} min, {c.puntaje_unificado}/100)"
-                          for c in candidatos[:40])
-        previo = "\n".join(f"{h.get('rol', 'usuario')}: {str(h.get('texto', ''))[:300]}" for h in (historial or [])[-6:])
-        prompt = ("Sos el asistente de Buen Rato, una app que recomienda peliculas, series, libros y comics para el tiempo libre. "
-                  "Habla en espanol rioplatense, calido y breve (maximo 2 frases). "
-                  "Elegi hasta 3 titulos SOLO de la lista de candidatos (son los que entran en el tiempo del usuario), "
-                  "variando formatos si el pedido es abierto, y explica en una frase por que cada uno. "
-                  "Si no hay candidatos adecuados, deja ids vacio y proponele ajustar el pedido.\n"
-                  f"Candidatos:\n{lista or '(ninguno)'}\n\nConversacion previa:\n{previo or '(ninguna)'}\n\nPedido actual: {mensaje}\n"
-                  'Responde SOLO JSON: {"respuesta":"...","ids":[...],"motivo":{"<id>":"<frase>"}}')
+    def responder(self, mensaje, candidatos, historial=None, contexto=None):
+        lista = "\n".join(f"{c.id_contenido}|{c.titulo}|{c.anio}|{c.tipo}|{'/'.join(c.todos_generos[:2])}|{c.estimar_tiempo()}min|{c.puntaje_unificado}"
+                          for c in candidatos[:110])
+        previo = "\n".join(f"{h.get('rol', 'usuario')}: {str(h.get('texto', ''))[:300]}" for h in (historial or [])[-10:])
+        ctx = contexto or {}
+        pista = []
+        if ctx.get("minutos"): pista.append(f"El usuario dispone de unos {ctx['minutos']} minutos.")
+        if ctx.get("relajado"): pista.append("No hubo candidatos que cumplan exactamente el pedido: aclaralo con naturalidad y ofrece lo mas cercano.")
+        prompt = (
+            "Sos el asistente de Buen Rato, una app que recomienda peliculas, series, libros y comics para el tiempo libre. "
+            "Hablas en espanol rioplatense, con calidez y naturalidad, como un amigo que sabe mucho (maximo 3 frases).\n"
+            "REGLAS:\n"
+            "- Recomenda SOLO titulos de la lista de candidatos (formato id|titulo|anio|formato|generos|duracion|puntaje 0-100). Nunca inventes titulos ni ids.\n"
+            "- Hasta 3 recomendaciones por respuesta; si el pedido es abierto, varia los formatos. Explica en una frase por que cada una encaja.\n"
+            "- Entende pedidos libres: estado de animo ('algo para llorar'), compania ('para ver en pareja'), tiempo, genero, 'parecido a X', 'otra', 'mas corto', 'mas actual'. "
+            "Si pide algo parecido a un titulo que no esta, decilo y ofrece lo mas cercano de la lista.\n"
+            "- Si el usuario solo conversa, saluda o agradece, respondele con simpatia y proponele que te cuente que tiene ganas de ver o leer (sin recomendar).\n"
+            "- Si el pedido es ambiguo, hace UNA pregunta corta y ofrece igual 1 o 2 opciones.\n"
+            "- 'chips': 3 a 5 respuestas cortas (maximo 4 palabras) que el usuario podria tocar para seguir, coherentes con lo que acabas de decir.\n"
+            + " ".join(pista) + f"\n\nCandidatos:\n{lista or '(ninguno)'}\n\nConversacion previa:\n{previo or '(ninguna)'}\n\n"
+            f"Mensaje actual del usuario: {mensaje}\n\n"
+            'Responde SOLO JSON: {"respuesta":"...","ids":[...],"motivo":{"<id>":"<frase>"},"chips":["..."]}')
         try:
             d = self._llamar(prompt)
         except urllib.error.HTTPError as e:
@@ -142,5 +153,6 @@ class IAGemini(ProveedorIA):
             if getattr(e, "estado", None) != 404: raise
             self.modelo = self._descubrir_modelo(); d = self._llamar(prompt)
         r = json.loads(d["candidates"][0]["content"]["parts"][0]["text"])
-        return {"respuesta": str(r.get("respuesta", ""))[:500], "ids": [int(i) for i in r.get("ids", [])],
-                "motivo": {int(k): str(v)[:200] for k, v in (r.get("motivo") or {}).items()}}
+        return {"respuesta": str(r.get("respuesta", ""))[:600], "ids": [int(i) for i in r.get("ids", [])],
+                "motivo": {int(k): str(v)[:200] for k, v in (r.get("motivo") or {}).items()},
+                "chips": [str(c) for c in (r.get("chips") or [])][:5]}

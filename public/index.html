@@ -104,7 +104,7 @@ footer{max-width:980px;margin:24px auto 0;padding:0 16px;color:#7f7bb8;font-size
   <div class="chips" id="sug"></div>
   <div class="chat" id="chat"><div class="b ia">¡Hola! Contame cuánto tiempo tenés y qué te gusta, y te recomiendo algo. 🍿</div></div>
   <div class="compose"><input class="in" id="msg" maxlength="300" placeholder="Ej.: tengo 2 horas y quiero algo de suspenso" onkeydown="if(event.key==='Enter')enviar()"><button class="btn" onclick="enviar()">Enviar</button></div>
-  <p class="aviso">Soy una IA: mis sugerencias son orientativas. <a href="#" style="color:#cfc9ff" onclick="borrar();return false">Borrar historial</a></p></section>
+  <p class="aviso">Soy una IA: mis sugerencias son orientativas. <a href="#" style="color:#cfc9ff" onclick="borrar();return false">Nueva conversación</a></p></section>
 <section id="cuenta"><h2>Mi cuenta</h2><div class="panel">
   <div id="form"><input class="in" id="nom" placeholder="Nombre (para registrarte)"><input class="in" id="mail" type="email" placeholder="Correo"><input class="in" id="pw" type="password" placeholder="Contraseña (mín. 6)">
    <div style="display:flex;gap:8px;margin-top:6px"><button class="btn" style="flex:1" onclick="entrar()">Ingresar</button><button class="btn alt" style="flex:1" onclick="registrar()">Crear cuenta</button></div></div>
@@ -138,7 +138,7 @@ const color=p=>p>=80?'#4ADE80':p>=65?'#FFB52E':'#FF6B6B';
 const ring=p=>p>0?`<span class="ring" style="--p:${p};--c:${color(p)}"><b>${Math.round(p)}</b></span>`:`<span class="ring nr"><b>–</b></span>`;
 const poster=t=>`<div class="poster" style="--g:${TIPO[t.tipo].c}"><span class="ph">${TIPO[t.tipo].e}</span>${t.poster?`<img loading="lazy" src="${esc(t.poster)}" alt="" onerror="this.remove()">`:''}`;
 const tarjeta=t=>`<article class="card" onclick="abrir(${t.id})">${poster(t)}<span class="tag">${TIPO[t.tipo].n}</span>${ring(t.puntaje)}</div>
-<div class="info"><h3>${esc(t.titulo)}</h3><p>${t.anio||''} · ${esc(cap(t.genero))} · ${horas(t.tiempo_min)}</p></div></article>`;
+<div class="info"><h3>${esc(t.titulo)}</h3><p>${t.anio||''} · ${esc(cap((t.generos||[t.genero]).slice(0,2).join(', ')))} · ${horas(t.tiempo_min)}</p></div></article>`;
 const esqueleto=(id,n=8)=>$(id).innerHTML=Array(n).fill('<div class="sk"></div>').join('');
 const vacio=(msg)=>`<div class="empty"><big>🍿</big>${msg}</div>`;
 function pintar(id,arr,msg='No encontré nada con esos filtros.'){$(id).innerHTML=arr.length?arr.map(tarjeta).join(''):vacio(msg)}
@@ -155,7 +155,7 @@ async function top10(){esqueleto('res',4);const t=ftipo||'pelicula';try{const r=
 /* ficha */
 async function abrir(id){$('sheet').innerHTML='<div class="sk" style="height:300px"></div>';$('ov').classList.add('on');document.body.style.overflow='hidden';
  try{const t=await api('titulo?id='+id);estrellas=5;const fu=t.fuentes||[];const en=enLista[id];
-  $('sheet').innerHTML=`<div class="top">${poster(t)}</div><div><h2>${esc(t.titulo)}</h2><div class="meta"><span class="pill">${TIPO[t.tipo].e} ${TIPO[t.tipo].n}</span><span class="pill">${t.anio||''}</span><span class="pill">${esc(cap(t.genero))}</span><span class="pill">⏱ ${horas(t.tiempo_min)}</span></div></div><button class="x" onclick="cerrar()">✕</button></div>
+  $('sheet').innerHTML=`<div class="top">${poster(t)}</div><div><h2>${esc(t.titulo)}</h2><div class="meta"><span class="pill">${TIPO[t.tipo].e} ${TIPO[t.tipo].n}</span><span class="pill">${t.anio||''}</span>${(t.generos||[t.genero]).map(g=>`<span class="pill">${esc(cap(g))}</span>`).join('')}<span class="pill">⏱ ${horas(t.tiempo_min)}</span></div></div><button class="x" onclick="cerrar()">✕</button></div>
   <div class="score">${ring(t.puntaje)}<div class="src"><div style="font-weight:700;color:#fff">Puntaje Buen Rato</div>${fu.map(f=>`<div><span>${esc(f.fuente)}</span><i class="bar"><i style="width:${f.valor}%"></i></i><em>${Math.round(f.valor)}</em></div>`).join('')||'<div style="color:var(--mu)">Aún sin puntajes externos</div>'}${t.resenas?`<div><span>Comunidad</span><em style="width:auto">${t.resenas} reseñas</em></div>`:''}</div></div>
   <p class="sin">${esc(t.sinopsis)||'Sin sinopsis disponible.'}</p><p class="aviso">${esc(t.ficha.split('\n').slice(1).join(' · '))}</p>
   <button class="btn ${en?'alt':''} full" id="bl" onclick="agregar(${id})">${en?'✓ En tu lista':'＋ Agregar a Mi Lista'}</button>
@@ -190,14 +190,18 @@ async function recomendar(){chips('ttime',TIEMPOS,ttime,'setTime');chips('ttipo'
 function setTime(v){ttime=v;recomendar()}
 async function sorprender(){try{const t=await api('sorprendeme?tiempo='+encodeURIComponent(ttime));abrir(t.id)}catch(e){toast(e.message)}}
 /* chat */
-const SUG=['Tengo 2 horas y quiero algo de suspenso','Algo corto para esta noche','Un libro para el fin de semana','Una serie para maratonear'];
-$('sug').innerHTML=SUG.map(s=>`<button class="chip" onclick="enviar(this.textContent)">${s}</button>`).join('');
+const SUG=['Tengo 2 horas y quiero algo de suspenso','Algo para reírme esta noche','Un libro para el fin de semana','Una serie para maratonear','Algo para ver en pareja','Un cómic corto'];
+function chipsChat(a){$('sug').innerHTML=a.map(s=>`<button class="chip" onclick="enviar(this.textContent)">${esc(s)}</button>`).join('')}
+chipsChat(SUG);
 function burbuja(h,c='ia'){const d=document.createElement('div');d.className='b '+c;d.innerHTML=h;$('chat').appendChild(d);$('chat').scrollTop=1e9;return d}
-async function enviar(txt){const m=(txt||$('msg').value).trim();if(!m)return;$('msg').value='';burbuja(esc(m),'yo');const w=burbuja('<span class="dots"><span></span><span></span><span></span></span>');
- try{const r=await post('chat',{mensaje:m,historial:hist.slice(-6)});hist.push({rol:'usuario',texto:m},{rol:'asistente',texto:r.texto||''});
-  w.innerHTML=`${esc(r.texto||'')}${r.sugerencias.map(t=>`<div class="mini" onclick="abrir(${t.id})">${poster(t)}</div><div><h4>${esc(t.titulo)}</h4><p>${esc(t.motivo)}</p></div><span class="pt">${Math.round(t.puntaje)}</span></div>`).join('')}`}
- catch(e){w.textContent=e.message}$('chat').scrollTop=1e9}
-function borrar(){hist=[];$('chat').innerHTML='<div class="b ia">Historial borrado. ¿Qué querés ver o leer hoy?</div>'}
+async function enviar(txt){const m=(typeof txt==='string'?txt:$('msg').value).trim();if(!m||$('msg').dataset.busy)return;$('msg').value='';burbuja(esc(m),'yo');$('msg').dataset.busy=1;$('sug').style.opacity=.4;
+ const w=burbuja('<span class="dots"><span></span><span></span><span></span></span>');
+ try{const r=await post('chat',{mensaje:m,historial:hist.slice(-10)});hist.push({rol:'usuario',texto:m},{rol:'asistente',texto:r.texto||'',ids:r.sugerencias.map(t=>t.id)});
+  w.innerHTML=`${esc(r.texto||'')}${r.sugerencias.map(t=>`<div class="mini" onclick="abrir(${t.id})">${poster(t)}</div><div><h4>${esc(t.titulo)}</h4><p>${esc(t.motivo)}</p></div><span class="pt">${Math.round(t.puntaje)}</span></div>`).join('')}`;
+  chipsChat(r.chips&&r.chips.length?r.chips:SUG)}
+ catch(e){w.innerHTML=esc(e.message)+' <a href="#" style="color:#cfc9ff" onclick="enviar(\''+esc(m).replace(/'/g,'')+'\');return false">Reintentar</a>'}
+ delete $('msg').dataset.busy;$('sug').style.opacity=1;$('chat').scrollTop=1e9;$('msg').focus()}
+function borrar(){hist=[];chipsChat(SUG);$('chat').innerHTML='<div class="b ia">Empezamos de nuevo. ¿Qué querés ver o leer hoy?</div>'}
 /* cuenta */
 async function registrar(){try{const r=await post('registro',{nombre:$('nom').value,correo:$('mail').value,contrasena:$('pw').value});if(r.token){setT(r.token);await sesion();toast('¡Bienvenido!')}else toast(r.mensaje)}catch(e){toast(e.message)}}
 async function entrar(){try{const r=await post('login',{correo:$('mail').value,contrasena:$('pw').value});setT(r.token);await sesion();toast('Sesión iniciada')}catch(e){toast(e.message)}}

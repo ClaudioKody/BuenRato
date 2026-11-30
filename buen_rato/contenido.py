@@ -24,6 +24,7 @@ class Contenido(ABC):
     ids_externos: dict = field(default_factory=dict)        # {'TMDB': 'movie/157336', 'OMDb': 'tt0816692'}
     puntajes_externos: list = field(default_factory=list)   # lista de Puntaje_externo
     resenas: list = field(default_factory=list)             # lista de Resena
+    generos_extra: list = field(default_factory=list)       # otros generos (multi-genero)
     poster: str = ""                                       # URL de la tapa o poster
     comunidad: tuple = None                                 # (cantidad, promedio 1-5) leido de la base
 
@@ -37,9 +38,13 @@ class Contenido(ABC):
     def mostrar_ficha(self) -> str:
         """Ficha especifica de cada formato (polimorfismo 2)."""
 
+    @property
+    def todos_generos(self):
+        return [g for g in [self.genero, *self.generos_extra] if g]
+
     def to_dict(self, detalle=False):
         d = {'id': self.id_contenido, 'tipo': self.tipo, 'titulo': self.titulo, 'anio': self.anio,
-             'genero': self.genero, 'poster': self.poster, 'tiempo_min': self.estimar_tiempo(), 'puntaje': self.puntaje_unificado}
+             'genero': self.genero, 'generos': self.todos_generos[:3], 'poster': self.poster, 'tiempo_min': self.estimar_tiempo(), 'puntaje': self.puntaje_unificado}
         if detalle:
             d.update(sinopsis=self.sinopsis, ficha=self.mostrar_ficha(),
                      fuentes=[{'fuente': p.fuente.nombre_fuente, 'valor': p.valor_normalizado} for p in self.puntajes_externos],

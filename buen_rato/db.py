@@ -5,8 +5,8 @@ import json, os, urllib.error, urllib.parse, urllib.request
 
 
 class ErrorDB(Exception):
-    def __init__(self, estado, mensaje):
-        super().__init__(mensaje); self.estado, self.mensaje = estado, mensaje
+    def __init__(self, estado, mensaje, codigo=None):
+        super().__init__(mensaje); self.estado, self.mensaje, self.codigo = estado, mensaje, codigo
 
 
 def _http(metodo, url, cuerpo, headers, timeout=15):
@@ -18,7 +18,8 @@ def _http(metodo, url, cuerpo, headers, timeout=15):
     except urllib.error.HTTPError as e:
         try: d = json.loads(e.read() or b"{}")
         except ValueError: d = {}
-        raise ErrorDB(e.code, d.get("msg") or d.get("message") or d.get("error_description") or "Error de base de datos")
+        raise ErrorDB(e.code, d.get("msg") or d.get("message") or d.get("error_description") or "Error de base de datos",
+                      d.get("error_code") or d.get("code"))
 
 
 def configurada():
@@ -75,3 +76,14 @@ class Supabase:
 
     def borrar(self, tabla, token, filtros):
         self.req("DELETE", f"{self.url}/rest/v1/{tabla}?{self._filtros(filtros)}", None, self._h(token))
+
+    # ---- Diagnostico (solo lectura, sin secretos) ----
+    def ajustes_auth(self):
+        return self.req("GET", f"{self.url}/auth/v1/settings", None, self._h())[1] or {}
+
+    def tabla_ok(self, tabla):
+        """None si la tabla/vista responde; texto del problema si no existe o no hay permiso."""
+        try:
+            self.req("GET", f"{self.url}/rest/v1/{tabla}?select=*&limit=1", None, self._h()); return None
+        except ErrorDB as e:
+            return f"{e.estado} {e.codigo or ''} {e.mensaje}".strip()

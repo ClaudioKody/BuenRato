@@ -9,9 +9,20 @@ from .catalogo import FUENTES
 OFFSET = {"movie": 1_000_000_000, "tv": 1_100_000_000, "libro": 1_200_000_000, "comic": 1_300_000_000}
 IMG = "https://image.tmdb.org/t/p/w342"
 CAMPOS = "key,title,author_name,first_publish_year,cover_i,number_of_pages_median,ratings_average,ratings_count"
-TEMAS_LIBROS = {"science fiction": "ciencia ficción", "fantasy": "fantasía", "mystery": "misterio",
-                "romance": "romance", "history": "historia", "thriller": "suspenso"}
-TEMAS_COMICS = {"graphic novels": "novela gráfica", "superheroes": "superhéroes", "manga": "manga"}
+# (consulta de Open Library, genero, formato)
+TEMAS_OL = [(f'subject:"{t}"', g, "libro") for t, g in {
+    "science fiction": "ciencia ficción", "fantasy": "fantasía", "mystery": "misterio", "romance": "romance",
+    "history": "historia", "thriller": "suspenso", "horror": "terror", "adventure": "aventura",
+    "biography": "biografía", "humor": "comedia", "young adult fiction": "juvenil", "philosophy": "filosofía",
+    "classic literature": "clásicos"}.items()] + [
+    ('language:spa subject:fiction', "literatura en español", "libro"),
+    ('language:spa subject:novela', "literatura en español", "libro")] + [
+    (f'subject:"{t}"', g, "comic") for t, g in {
+    "graphic novels": "novela gráfica", "superheroes": "superhéroes", "manga": "manga",
+    "comic books": "cómic", "webcomics": "cómic"}.items()]
+# generos de TMDB para ampliar el abanico (id de genero)
+GENEROS_MOVIE = [35, 27, 16, 28, 10749, 18, 878, 12, 53, 80, 14, 99, 9648]
+GENEROS_TV = [35, 18, 16, 80, 10765, 9648, 10759, 99]
 
 
 def _tmdb(get, ruta, **params):
@@ -28,28 +39,33 @@ def _poster(d):
     return IMG + d["poster_path"] if d.get("poster_path") else ""
 
 
+def _generos(d):
+    nombres = [str(g.get("name", "")).lower() for g in (d.get("genres") or []) if g.get("name")]
+    return (nombres[0] if nombres else "sin género"), nombres[1:4]
+
+
 def pelicula_desde(d):
-    gen = ((d.get("genres") or [{}])[0].get("name") or "sin género").lower()
+    gen, extra = _generos(d)
     crew = (d.get("credits") or {}).get("crew") or []
     director = next((x.get("name", "") for x in crew if x.get("job") == "Director"), "")
     ids = {"TMDB": f"movie/{d['id']}"}
     if d.get("imdb_id"): ids["OMDb"] = d["imdb_id"]
     c = Pelicula(OFFSET["movie"] + d["id"], d.get("title") or d.get("original_title", ""),
                  int((d.get("release_date") or "0")[:4] or 0), gen, d.get("overview", ""),
-                 ids_externos=ids, poster=_poster(d), director=director, duracion_min=d.get("runtime") or 110)
+                 ids_externos=ids, poster=_poster(d), generos_extra=extra, director=director, duracion_min=d.get("runtime") or 110)
     if d.get("vote_average"): _puntaje(c, "TMDB", d["vote_average"], d.get("vote_count"))
     return c
 
 
 def serie_desde(d):
-    gen = ((d.get("genres") or [{}])[0].get("name") or "sin género").lower()
+    gen, extra = _generos(d)
     runtime = (d.get("episode_run_time") or [None])[0] or (d.get("last_episode_to_air") or {}).get("runtime") or 45
     ids = {"TMDB": f"tv/{d['id']}"}
     imdb = (d.get("external_ids") or {}).get("imdb_id")
     if imdb: ids["OMDb"] = imdb
     c = Serie(OFFSET["tv"] + d["id"], d.get("name") or d.get("original_name", ""),
               int((d.get("first_air_date") or "0")[:4] or 0), gen, d.get("overview", ""),
-              ids_externos=ids, poster=_poster(d), temporadas=d.get("number_of_seasons") or 1,
+              ids_externos=ids, poster=_poster(d), generos_extra=extra, temporadas=d.get("number_of_seasons") or 1,
               episodios=d.get("number_of_episodes") or 10, duracion_episodio=runtime)
     if d.get("vote_average"): _puntaje(c, "TMDB", d["vote_average"], d.get("vote_count"))
     return c
@@ -69,18 +85,31 @@ def _detalles(get, tipo, ids):
         return [c for c in ex.map(lambda i: _detalle(get, tipo, i), ids) if c]
 
 
-def cargar_tmdb(get, cuantas=30):
-    """Las mejor puntuadas de TMDB (peliculas y series), con duracion y poster."""
-    out = []
-    for tipo in ("movie", "tv"):
-        ids = []
-        try:
-            for pag in (1, 2):
-                ids += [r["id"] for r in _tmdb(get, f"{tipo}/top_rated", page=pag).get("results", [])]
-        except Exception:
-            continue
-        out += _detalles(get, tipo, list(dict.fromkeys(ids))[:cuantas])
-    return out
+def cargar_tmdb(get, destino=None):
+    """Abanico amplio de TMDB: las mejor puntuadas, las mejores por genero y las mejores en espanol.
+    Cada titulo se agrega a `destino` apenas llega (asi se puede usar lo que alcance a cargar)."""
+    destino = destino if destino is not None else []
+    tareas = []
+    for tipo, generos, minimo in (("movie", GENEROS_MOVIE, 1500), ("tv", GENEROS_TV, 400)):
+        tareas += [(tipo, f"{tipo}/top_rated", {"page": p}, 20) for p in (1, 2, 3)]
+        tareas += [(tipo, f"discover/{tipo}", {"with_genres": g, "sort_by": "vote_average.desc", "vote_count.gte": minimo}, 8) for g in generos]
+        tareas.append((tipo, f"discover/{tipo}", {"with_original_language": "es", "sort_by": "vote_average.desc", "vote_count.gte": 300}, 14))
+
+    def listar(t):
+        try: return t[0], [r["id"] for r in _tmdb(get, t[1], **t[2]).get("results", [])][:t[3]]
+        except Exception: return t[0], []
+
+    def uno(job):
+        c = _detalle(get, *job)
+        if c: destino.append(c)
+
+    with ThreadPoolExecutor(max_workers=16) as ex:
+        vistos, trabajos = set(), []
+        for tipo, ids in ex.map(listar, tareas):
+            for i in ids:
+                if (tipo, i) not in vistos: vistos.add((tipo, i)); trabajos.append((tipo, i))
+        list(ex.map(uno, trabajos))
+    return destino
 
 
 def buscar_tmdb(get, texto, max_por_tipo=6):
@@ -126,20 +155,24 @@ def _ol(get, **params):
     return get("https://openlibrary.org/search.json?" + urllib.parse.urlencode({**params, "fields": CAMPOS}))
 
 
-def _por_tema(get, tema, genero, tipo, cuantos=8):
+def _por_tema(get, consulta, genero, tipo, cuantos=10):
     try:
-        docs = _ol(get, q=f'subject:"{tema}"', sort="rating", limit=25).get("docs", [])
+        docs = _ol(get, q=consulta, sort="rating", limit=30).get("docs", [])
     except Exception:
         return []
     docs = [d for d in docs if d.get("key") and d.get("title") and d.get("ratings_average") and (d.get("ratings_count") or 0) >= 3]
     return [_obra(d, tipo, genero) for d in docs[:cuantos]]
 
 
-def cargar_openlibrary(get):
-    tareas = [(t, g, "libro") for t, g in TEMAS_LIBROS.items()] + [(t, g, "comic") for t, g in TEMAS_COMICS.items()]
-    with ThreadPoolExecutor(max_workers=9) as ex:
-        res = ex.map(lambda a: _por_tema(get, *a), tareas)
-    return [c for lote in res for c in lote]
+def cargar_openlibrary(get, destino=None):
+    destino = destino if destino is not None else []
+
+    def tema(a):
+        destino.extend(_por_tema(get, *a))
+
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        list(ex.map(tema, TEMAS_OL))
+    return destino
 
 
 def buscar_libros(get, texto, cuantos=6):
