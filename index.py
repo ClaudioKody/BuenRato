@@ -123,7 +123,9 @@ def despachar(metodo, ruta, q, cuerpo, token=None):
         except Exception as e:
             out["auth"] = f"no responde: {getattr(e, 'mensaje', e)}"
         for t in ("perfiles", "mi_lista", "resenas", "resumen_resenas"):
-            out[t] = "ok" if (e := b.tabla_ok(t)) is None else e
+            e = b.tabla_ok(t)
+            # un visitante (sin sesion) NO debe poder leer las tablas privadas: "permission denied" es lo correcto
+            out[t] = "ok" if e is None else ("protegida (correcto)" if "42501" in e and t != "resumen_resenas" else e)
         return 200, out
     if ruta == "estado":
         return 200, {"ok": True, "apis": getattr(cat, "estado_apis", {}),
