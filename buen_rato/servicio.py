@@ -1,6 +1,7 @@
 """Capa de servicio: catalogo en vivo, puntajes, IA y base de datos segun las claves disponibles.
 Vercel es 'sin estado': lo que se cachea aqui es solo una optimizacion."""
-import os, time
+import os
+import time
 from . import apis, db, fuentes_vivas as vivas
 from .catalogo import catalogo_demo
 from .recomendador import Recomendador, Asistente_IA, IASimulada
