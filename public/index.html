@@ -144,10 +144,12 @@ const horas=m=>!m?'–':m>=60?`${Math.floor(m/60)} h${m%60?' '+m%60+' min':''}`:
 const getT=()=>{try{return localStorage.getItem('token')}catch{return null}},setT=t=>{try{t?localStorage.setItem('token',t):localStorage.removeItem('token')}catch{}};
 let enLista={},ftipo='',fgen='',fplat='',ttime='1 a 2 horas',ttipo='',segSel='pendiente',hist=[],timer,estrellas=5;
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2600)}
+const META={};
 async function api(p,o={}){const h={...(o.headers||{})};const t=getT();if(t)h.Authorization='Bearer '+t;
  if(o.body&&typeof o.body!=='string'){o.body=JSON.stringify(o.body);h['Content-Type']='application/json'}
  const r=await fetch('/api/'+p,{...o,headers:h});const d=await r.json().catch(()=>({}));
- if(r.status===401&&t){setT(null);sesion()}if(!r.ok)throw new Error(d.error||'Algo salió mal');return d}
+ if(r.status===401&&t){setT(null);sesion()}if(!r.ok)throw new Error(d.error||'Algo salió mal');reg(d);return d}
+function reg(x){if(!x||typeof x!=='object')return;if(Array.isArray(x))return x.forEach(reg);if(x.id&&x.titulo)META[x.id]=x.titulo;Object.values(x).forEach(v=>{if(v&&typeof v==='object')reg(v)})}
 const post=(p,body)=>api(p,{method:'POST',body});
 Object.keys(SEC).forEach(k=>{const b=document.createElement('button');b.id='n_'+k;b.style.setProperty('--c',`var(${SEC[k][1]})`);b.innerHTML=`<svg viewBox="0 0 24 24">${SEC[k][2]}</svg>${SEC[k][0]}`;b.onclick=()=>ir(k);$('nav').appendChild(b)});
 function ir(k){document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id==k));Object.keys(SEC).forEach(n=>$('n_'+n).classList.toggle('on',n==k));window.scrollTo({top:0});
@@ -155,8 +157,8 @@ function ir(k){document.querySelectorAll('section').forEach(s=>s.classList.toggl
 const color=p=>p>=80?'#4ADE80':p>=65?'#FFB52E':'#FF6B6B';
 const ring=p=>p>0?`<span class="ring" style="--p:${p};--c:${color(p)}"><b>${Math.round(p)}</b></span>`:`<span class="ring nr"><b>–</b></span>`;
 const poster=t=>`<div class="poster" style="--g:${TIPO[t.tipo].c}"><span class="ph">${TIPO[t.tipo].e}</span>${t.poster?`<img loading="lazy" src="${esc(t.poster)}" alt="" onerror="this.remove()">`:''}`;
-const tarjeta=t=>`<article class="card" onclick="abrir(${t.id})">${poster(t)}<span class="tag">${TIPO[t.tipo].n}</span>${ring(t.puntaje)}</div>
-<div class="info"><h3>${esc(t.titulo)}</h3><p>${t.anio||''} · ${esc(cap((t.generos||[t.genero]).slice(0,2).join(', ')))} · ${horas(t.tiempo_min)}</p>${t.plan?`<p class="pl">📅 ${esc(t.plan.texto)}</p>`:''}${t.plat?`<p class="vp">▶ ${esc(t.plat.join(' · '))}</p>`:''}</div></article>`;
+const tarjeta=t=>(META[t.id]=t.titulo,`<article class="card" onclick="abrir(${t.id})">${poster(t)}<span class="tag">${TIPO[t.tipo].n}</span>${ring(t.puntaje)}</div>
+<div class="info"><h3>${esc(t.titulo)}</h3><p>${t.anio||''} · ${esc(cap((t.generos||[t.genero]).slice(0,2).join(', ')))} · ${horas(t.tiempo_min)}</p>${t.plan?`<p class="pl">📅 ${esc(t.plan.texto)}</p>`:''}${t.plat?`<p class="vp">▶ ${esc(t.plat.join(' · '))}</p>`:''}</div></article>`);
 const esqueleto=(id,n=8)=>$(id).innerHTML=Array(n).fill('<div class="sk"></div>').join('');
 const vacio=(msg)=>`<div class="empty"><big>🍿</big>${msg}</div>`;
 function pintar(id,arr,msg='No encontré nada con esos filtros.'){$(id).innerHTML=arr.length?arr.map(tarjeta).join(''):vacio(msg)}
@@ -181,7 +183,7 @@ async function masRes(){pag++;const b=$('mas');b.disabled=true;try{const r=await
 async function top10(){esqueleto('res',4);const t=ftipo||'pelicula';try{const r=await api('top?tipo='+t);$('cuenta_res').textContent='Top 10 · '+TIPO[t].n+'s';$('mas').style.display='none';pintar('res',r)}catch(e){toast(e.message)}}
 /* ficha */
 async function abrir(id){$('sheet').innerHTML='<div class="sk" style="height:300px"></div>';$('ov').classList.add('on');document.body.style.overflow='hidden';
- try{const t=await api('titulo?id='+id);estrellas=5;const fu=t.fuentes||[];const en=enLista[id];
+ try{const t=await api('titulo?id='+id+(META[id]?'&t='+encodeURIComponent(META[id]):''));estrellas=5;const fu=t.fuentes||[];const en=enLista[id];
   $('sheet').innerHTML=`<div class="top">${poster(t)}</div><div><h2>${esc(t.titulo)}</h2><div class="meta"><span class="pill">${TIPO[t.tipo].e} ${TIPO[t.tipo].n}</span><span class="pill">${t.anio||''}</span>${(t.generos||[t.genero]).map(g=>`<span class="pill">${esc(cap(g))}</span>`).join('')}<span class="pill">⏱ ${horas(t.tiempo_min)}</span></div></div><button class="x" onclick="cerrar()">✕</button></div>
   <div class="score">${ring(t.puntaje)}<div class="src"><div style="font-weight:700;color:#fff">Puntaje Buen Rato</div>${fu.map(f=>`<div><span>${esc(f.fuente)}</span><i class="bar"><i style="width:${f.valor}%"></i></i><em>${Math.round(f.valor)}</em></div>`).join('')||'<div style="color:var(--mu)">Aún sin puntajes externos</div>'}${t.resenas?`<div><span>Comunidad</span><em style="width:auto">${t.resenas} reseñas</em></div>`:''}</div></div>
   <p class="sin">${esc(t.sinopsis)||'Sin sinopsis disponible.'}</p>${dondeHtml(t)}${t.serie?`<div class="serie">📺 <b>${t.serie.temporadas}</b> temporada${t.serie.temporadas>1?'s':''} · <b>${t.serie.episodios}</b> capítulos de <b>${t.serie.ep_min} min</b>.<br>${t.serie.ep_min<=30?'Con media hora por día, un capítulo diario y la terminás en '+t.serie.episodios+' días.':'Con '+horas(t.serie.ep_min)+' por día ves un capítulo y la terminás en '+t.serie.episodios+' días.'}</div>`:''}<p class="aviso">${esc(t.ficha.split('\n').slice(1).join(' · '))}</p>

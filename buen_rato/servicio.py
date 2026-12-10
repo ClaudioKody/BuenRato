@@ -92,13 +92,15 @@ def catalogo():
     return c
 
 
-def resolver(id_contenido):
-    """Titulo por id: del catalogo o, si no esta (p. ej. un titulo de Mi Lista fuera del top), de TMDB."""
+def resolver(id_contenido, titulo=None):
+    """Titulo por id. Cada instancia del servidor tiene su propio catalogo en memoria, asi que si no esta
+    (carga parcial, otra instancia, Mi Lista fuera del top) se recupera de su fuente: TMDB, Open Library o Google Books."""
     c = catalogo()
     t = c.por_id(id_contenido)
-    if t or sin_red() or not os.environ.get("TMDB_API_KEY"): return t
-    t = vivas.detalle_por_id(apis.http_get, id_contenido)
-    if t: c.titulos.append(t)
+    if t or sin_red(): return t
+    if os.environ.get("TMDB_API_KEY"): t = vivas.detalle_por_id(apis.http_get, id_contenido)
+    t = t or vivas.libro_por_id(apis.http_get, id_contenido, titulo)
+    if t: c.agregar_item(t, forzar=True)
     return t
 
 
