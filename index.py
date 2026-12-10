@@ -1,15 +1,18 @@
 """Aplicacion WSGI de Buen Rato (Vercel detecta `app` en index.py). Rutas: /api/<accion>; el resto sirve /public."""
-import json, os, sys
-from urllib.parse import urlparse, parse_qs
+import json
+import os
+import sys
+from urllib.parse import parse_qs
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
-from buen_rato import servicio                       # noqa: E402
-from buen_rato.db import ErrorDB                     # noqa: E402
-from buen_rato.usuario import ESTADOS, Resena, ErrorBuenRato  # noqa: E402
-import re, traceback
-from buen_rato.recomendador import Recomendador      # noqa: E402
-from buen_rato.contenido import norm as norm_        # noqa: E402
+from buen_rato import servicio
+from buen_rato.db import ErrorDB
+from buen_rato.usuario import ESTADOS, Resena, ErrorBuenRato
+import re
+import traceback
+from buen_rato.recomendador import Recomendador
+from buen_rato.contenido import norm as norm_
 
 
 def _int(v, d=None):
@@ -43,7 +46,6 @@ def _cuenta(ruta, cuerpo, token):
     """H1, H3: cuentas, lista y resenas en Supabase. Cada consulta viaja con el token del usuario (RLS)."""
     b = servicio.base()
     if not b: return 503, {"error": "Base de datos no configurada (modo demo)"}
-    cat = servicio.catalogo()
     try:
         if ruta == "registro":
             nombre, correo, pw = (cuerpo.get("nombre") or "").strip(), (cuerpo.get("correo") or "").strip(), cuerpo.get("contrasena") or ""
@@ -176,9 +178,9 @@ def despachar(metodo, ruta, q, cuerpo, token=None):
     if ruta == "top":           # H2: Top 10 por categoria
         return 200, [t.to_dict() for t in cat.top10(q.get("tipo", "pelicula"))]
     if ruta == "titulo":        # H2: ficha con puntaje por fuente
-        t = servicio.resolver(_int(q.get("id")))
+        t = servicio.resolver(_int(q.get("id")), q.get("t"))
         if t: servicio.completar_con_omdb(t)                  # suma el puntaje de IMDb al abrir la ficha
-        return (200, t.to_dict(True)) if t else (404, {"error": "Titulo inexistente"})
+        return (200, t.to_dict(True)) if t else (404, {"error": "No pudimos cargar esa ficha. Probá de nuevo en unos segundos."})
     if ruta == "recomendar":    # H4: por tiempo libre
         rec = Recomendador(cat)
         r = rec.generar_recomendacion(_minutos(q) or "1 a 2 horas", q.get("tipo"), q.get("genero"), usuario=servicio.usuario_de_token(token), cantidad=_int(q.get("n"), 12))

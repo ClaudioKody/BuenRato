@@ -1,5 +1,7 @@
 import os; os.environ["BUEN_RATO_OFFLINE"] = "1"
-import os, sys, unittest
+import os
+import sys
+import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from buen_rato import apis
 from buen_rato.catalogo import catalogo_demo
@@ -81,7 +83,7 @@ class PruebasEnVivo(unittest.TestCase):
         self.assertEqual(m.ids_externos["OMDb"], "tt0133093"); self.assertTrue(m.poster.endswith("/m.jpg"))
         self.assertAlmostEqual(m.puntaje_unificado, 82.0)
         libros = v.cargar_openlibrary(self.get)
-        self.assertTrue(libros and all(l.puntaje_unificado == 86.0 for l in libros))   # solo con puntaje
+        self.assertTrue(libros and all(80 < x.puntaje_unificado < 90 for x in libros))   # solo con puntaje
         self.assertTrue(libros[0].id_contenido >= 1_200_000_000)
         self.assertEqual(v.detalle_por_id(self.get, 1_000_000_603).titulo, "Matrix")   # recuperar por id estable
 
@@ -131,7 +133,7 @@ class PruebaGoogleBooks(unittest.TestCase):
                                {"id": "zzz", "volumeInfo": {"title": "Sin puntaje"}}, {"volumeInfo": {"title": "sin id"}}]}
         r = v.cargar_googlebooks(get)
         m = next(c for c in r if c.titulo == "Maus")
-        self.assertEqual((m.tipo, m.puntaje_unificado, m.poster), ("comic", 90.0, "https://x/y.jpg"))
+        self.assertEqual((m.tipo, m.puntaje_unificado, m.poster), ("comic", 84.5, "https://x/y.jpg"))
         self.assertEqual(m.id_contenido, v.cargar_googlebooks(get)[0].id_contenido)      # id estable entre cargas
         self.assertTrue(1_300_000_000 <= m.id_contenido < 1_400_000_000)
 
@@ -192,3 +194,50 @@ class PruebasPlataformas(unittest.TestCase):
         self.assertEqual(c.plataformas()[0]["nombre"], "Netflix")
         sin = v.pelicula_desde({"id": 10, "title": "Otra", "genres": []})
         self.assertIsNone(sin.donde); self.assertNotIn("plat", sin.to_dict())
+
+
+class PruebasResolver(unittest.TestCase):
+    """Cada instancia del servidor tiene su propio catalogo: una ficha debe abrirse aunque el titulo no este cargado."""
+    def setUp(self):
+        os.environ.pop("BUEN_RATO_OFFLINE", None)
+        os.environ["TMDB_API_KEY"] = "x"
+        index.servicio._cache.update(cat=None, com=0)
+        self._sr = index.servicio.sin_red; index.servicio.sin_red = lambda: False
+        self._cat = index.servicio.catalogo
+        from buen_rato.catalogo import catalogo_demo
+        c = catalogo_demo(); index.servicio.catalogo = lambda: c
+
+    def tearDown(self):
+        index.servicio.sin_red = self._sr; index.servicio.catalogo = self._cat
+        os.environ["BUEN_RATO_OFFLINE"] = "1"; os.environ.pop("TMDB_API_KEY", None)
+
+    def _get(self, url):
+        if "openlibrary.org" in url:
+            if "key%3A" in url and "OL45883W" not in url: return {"docs": []}      # esa obra no existe
+            return {"docs": [{"key": "/works/OL45883W", "title": "Dune", "author_name": ["Frank Herbert"], "first_publish_year": 1965,
+                              "number_of_pages_median": 400, "ratings_average": 4.3, "ratings_count": 900}]}
+        if "googleapis" in url:
+            return {"items": [{"id": "abcDEF", "volumeInfo": {"title": "Maus", "authors": ["Spiegelman"], "pageCount": 296,
+                                                              "averageRating": 5, "ratingsCount": 1}}]}
+        if "/movie/" in url:
+            return {"id": 603, "title": "Matrix", "release_date": "1999-03-30", "genres": [{"name": "Acción"}], "runtime": 136, "vote_average": 8.2}
+        return {}
+
+    def test_recupera_cada_formato(self):
+        from buen_rato import apis
+        apis.http_get = self._get
+        lib = index.servicio.resolver(1_200_000_000 + 45883)
+        self.assertEqual((lib.titulo, lib.tipo), ("Dune", "libro"))
+        mov = index.servicio.resolver(1_000_000_000 + 603)
+        self.assertEqual(mov.titulo, "Matrix")
+        gid = 1_300_000_000 + __import__("zlib").crc32(b"abcDEF") % 90_000_000
+        com = index.servicio.resolver(gid, "Maus")
+        self.assertEqual((com.titulo, com.tipo), ("Maus", "comic"))
+        self.assertIsNone(index.servicio.resolver(gid, None))           # sin titulo no hay forma de hallarlo
+        cod, _ = index.despachar("GET", "titulo", {"id": str(gid), "t": "Maus"}, {})
+        self.assertEqual(cod, 200)
+
+    def test_pocos_votos_no_dan_100(self):
+        from buen_rato import fuentes_vivas as v
+        c = v._volumen({"id": "z", "volumeInfo": {"title": "Uno", "averageRating": 5, "ratingsCount": 1}}, "cómic")
+        self.assertLess(c.puntaje_unificado, 80)

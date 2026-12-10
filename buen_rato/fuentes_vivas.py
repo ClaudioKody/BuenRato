@@ -1,8 +1,11 @@
 """Catalogo en vivo: TMDB (peliculas y series) y Open Library (libros y comics).
 Los ids son ESTABLES (offset + id de la fuente) porque Mi Lista y las resenas los guardan en la base."""
-import os, time, urllib.parse, zlib
+import os
+import time
+import urllib.parse
+import zlib
 from concurrent.futures import ThreadPoolExecutor
-from .contenido import Pelicula, Serie, Libro, Comic
+from .contenido import norm, Pelicula, Serie, Libro, Comic
 from .puntajes import Puntaje_externo
 from .catalogo import FUENTES
 
@@ -51,8 +54,13 @@ def _tmdb(get, ruta, **params):
 
 
 def _puntaje(c, fuente, valor, votos=0):
+    """Agrega el puntaje normalizado. Con pocos votos se acerca al promedio (70), asi un 5/5 de un solo
+    voto no figura como 100: la confianza crece con la cantidad de votos."""
     f = FUENTES[fuente]
-    c.puntajes_externos.append(Puntaje_externo(0, f, f.normalizar_puntaje(float(valor)), int(votos or 0)))
+    v, n = f.normalizar_puntaje(float(valor)), int(votos or 0)
+    if fuente != "TMDB":
+        v = round((n * v + 15 * 70) / (n + 15), 1)
+    c.puntajes_externos.append(Puntaje_externo(0, f, v, n))
 
 
 def _poster(d):
@@ -176,6 +184,30 @@ def detalle_por_id(get, id_contenido):
         base = OFFSET[tipo]
         if base <= id_contenido < base + 100_000_000:
             return _detalle(get, tipo, id_contenido - base)
+    return None
+
+
+def libro_por_id(get, id_contenido, titulo=None):
+    """Recupera un libro/comic (Open Library o Google Books) por su id estable, o por su titulo si se conoce."""
+    for tipo, genero in (("libro", "libro"), ("comic", "comic")):
+        base = OFFSET[tipo]
+        if base <= id_contenido < base + 100_000_000:
+            try:
+                docs = _ol(get, q=f"key:/works/OL{id_contenido - base}W", limit=1).get("docs", [])
+                if docs and docs[0].get("title") and (not titulo or norm(docs[0]["title"]) == norm(titulo)):
+                    return _obra(docs[0], tipo, genero)      # con titulo conocido se verifica que sea la misma obra
+            except Exception:
+                pass
+    if titulo:                                           # Google Books: el id sale del hash del volumen, se busca por titulo
+        try:
+            q = urllib.parse.urlencode({"q": f'intitle:"{titulo}"', "maxResults": 20, "printType": "books"})
+            for it in get("https://www.googleapis.com/books/v1/volumes?" + q).get("items", []):
+                c = _volumen(it, "cómic")
+                if c and c.id_contenido == id_contenido: return c
+        except Exception:
+            pass
+        for d in buscar_libros(get, titulo, cuantos=15):
+            if d.id_contenido == id_contenido: return d
     return None
 
 

@@ -1,6 +1,11 @@
 """Clientes de las APIs externas. Las claves se leen de variables de entorno (nunca en el codigo).
 http_get se puede reemplazar (pruebas sin red)."""
-import json, os, urllib.error, urllib.parse, urllib.request
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from .recomendador import ProveedorIA
 from .puntajes import Fuente_puntaje
 
 USER_AGENT = "BuenRato/0.1 (" + os.environ.get("BUEN_RATO_CONTACTO", "contacto@example.org") + ")"
@@ -95,7 +100,6 @@ class FuenteAniList(Fuente_puntaje):
 
 
 # ---------------- IA ----------------
-from .recomendador import ProveedorIA
 
 
 class IAGemini(ProveedorIA):
@@ -123,7 +127,7 @@ class IAGemini(ProveedorIA):
                          headers={"x-goog-api-key": _clave("GEMINI_API_KEY")})
 
     def responder(self, mensaje, candidatos, historial=None, contexto=None):
-        lista = "\n".join(f"{c.id_contenido}|{c.titulo}|{c.anio}|{c.tipo}|{'/'.join(c.todos_generos[:2])}|{('cap:%dmin|%dcap' % (c.duracion_episodio, c.episodios)) if c.tipo == 'serie' else str(c.estimar_tiempo()) + 'min'}|{c.puntaje_unificado}"
+        lista = "\n".join(f"{c.id_contenido}|{c.titulo}|{c.anio}|{c.tipo}|{'/'.join(c.todos_generos[:2])}|{f'cap:{c.duracion_episodio}min|{c.episodios}cap' if c.tipo == 'serie' else str(c.estimar_tiempo()) + 'min'}|{c.puntaje_unificado}"
                           for c in candidatos[:110])
         previo = "\n".join(f"{h.get('rol', 'usuario')}: {str(h.get('texto', ''))[:300]}" for h in (historial or [])[-10:])
         ctx = contexto or {}

@@ -1,5 +1,7 @@
 """Usuario, Resena y Mi_Lista (historias 1 y 3)."""
-import hashlib, os, re
+import hashlib
+import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
