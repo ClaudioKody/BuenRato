@@ -178,19 +178,19 @@ function params(){const p=new URLSearchParams({q:$('q').value.trim(),tipo:ftipo,
 async function inicio(){const filtrando=$('q').value.trim()||ftipo||fgen||fplat;$('inicio').style.display=filtrando?'none':'';if(filtrando||$('inicio').dataset.ok)return;
  try{const r=await api('inicio');$('inicio').dataset.ok=1;$('inicio').innerHTML=r.estantes.map(e=>`<div class="shelf"><h3>${esc(e.titulo)}${e.clave==='cap'?'<small>media hora al día alcanza</small>':''}</h3><div class="rail">${e.items.map(tarjeta).join('')}</div></div>`).join('')+`<h3 style="margin:6px 0 0">Todo el catálogo <small style="font-weight:400;color:var(--mu);font-size:12px">${r.total} títulos</small></h3>`}catch{}}
 async function explorar(){modoTop=false;pag=0;inicio();esqueleto('res');$('mas').style.display='none';
- try{const r=await api('catalogo?'+params());$('cuenta_res').textContent=r.total+' títulos';pintar('res',r.items);$('mas').style.display=r.items.length<r.total?'':'none'}catch(e){$('res').innerHTML=vacio(esc(e.message))}}
-async function masRes(){pag++;const b=$('mas');b.disabled=true;try{const r=await api('catalogo?'+params());$('res').insertAdjacentHTML('beforeend',r.items.map(tarjeta).join(''));b.style.display=(pag+1)*PAG<r.total?'':'none'}catch(e){toast(e.message)}b.disabled=false}
-async function top10(){esqueleto('res',4);const t=ftipo||'pelicula';try{const r=await api('top?tipo='+t);$('cuenta_res').textContent='Top 10 · '+TIPO[t].n+'s';$('mas').style.display='none';pintar('res',r)}catch(e){toast(e.message)}}
+ try{const r=await api('titulos?'+params());$('cuenta_res').textContent=r.total+' títulos';pintar('res',r.items);$('mas').style.display=r.items.length<r.total?'':'none'}catch(e){$('res').innerHTML=vacio(esc(e.message))}}
+async function masRes(){pag++;const b=$('mas');b.disabled=true;try{const r=await api('titulos?'+params());$('res').insertAdjacentHTML('beforeend',r.items.map(tarjeta).join(''));b.style.display=(pag+1)*PAG<r.total?'':'none'}catch(e){toast(e.message)}b.disabled=false}
+async function top10(){esqueleto('res',4);const t=ftipo||'pelicula';try{const r=await api('titulos?tipo='+t+'&orden=puntaje&limite=10').then(x=>x.items);$('cuenta_res').textContent='Top 10 · '+TIPO[t].n+'s';$('mas').style.display='none';pintar('res',r)}catch(e){toast(e.message)}}
 /* ficha */
 async function abrir(id){$('sheet').innerHTML='<div class="sk" style="height:300px"></div>';$('ov').classList.add('on');document.body.style.overflow='hidden';
- try{const t=await api('titulo?id='+id+(META[id]?'&t='+encodeURIComponent(META[id]):''));estrellas=5;const fu=t.fuentes||[];const en=enLista[id];
+ try{const t=await api('titulos/'+id+(META[id]?'?t='+encodeURIComponent(META[id]):''));estrellas=5;const fu=t.fuentes||[];const en=enLista[id];
   $('sheet').innerHTML=`<div class="top">${poster(t)}</div><div><h2>${esc(t.titulo)}</h2><div class="meta"><span class="pill">${TIPO[t.tipo].e} ${TIPO[t.tipo].n}</span><span class="pill">${t.anio||''}</span>${(t.generos||[t.genero]).map(g=>`<span class="pill">${esc(cap(g))}</span>`).join('')}<span class="pill">⏱ ${horas(t.tiempo_min)}</span></div></div><button class="x" onclick="cerrar()">✕</button></div>
   <div class="score">${ring(t.puntaje)}<div class="src"><div style="font-weight:700;color:#fff">Puntaje Buen Rato</div>${fu.map(f=>`<div><span>${esc(f.fuente)}</span><i class="bar"><i style="width:${f.valor}%"></i></i><em>${Math.round(f.valor)}</em></div>`).join('')||'<div style="color:var(--mu)">Aún sin puntajes externos</div>'}${t.resenas?`<div><span>Comunidad</span><em style="width:auto">${t.resenas} reseñas</em></div>`:''}</div></div>
   <p class="sin">${esc(t.sinopsis)||'Sin sinopsis disponible.'}</p>${dondeHtml(t)}${t.serie?`<div class="serie">📺 <b>${t.serie.temporadas}</b> temporada${t.serie.temporadas>1?'s':''} · <b>${t.serie.episodios}</b> capítulos de <b>${t.serie.ep_min} min</b>.<br>${t.serie.ep_min<=30?'Con media hora por día, un capítulo diario y la terminás en '+t.serie.episodios+' días.':'Con '+horas(t.serie.ep_min)+' por día ves un capítulo y la terminás en '+t.serie.episodios+' días.'}</div>`:''}<p class="aviso">${esc(t.ficha.split('\n').slice(1).join(' · '))}</p>
   <button class="btn ${en?'alt':''} full" id="bl" onclick="agregar(${id})">${en?'✓ En tu lista':'＋ Agregar a Mi Lista'}</button>
   <div class="lbl">Tu reseña</div><div class="stars" id="st">${[1,2,3,4,5].map(n=>`<button class="on" onclick="est(${n})">★</button>`).join('')}</div>
   <input class="in" id="com" maxlength="300" placeholder="¿Qué te pareció? (opcional)"><button class="btn alt full" onclick="resenar(${id})">Publicar reseña</button><div class="lbl">Parecidos</div><div class="rail" id="simil"></div>`;
-  api('similares?id='+id).then(r=>{const e=$('simil');if(e)e.innerHTML=r.length?r.map(x=>tarjeta(x).replace('onclick="abrir(','onclick="abrir(')).join(''):'<span class="aviso">Sin parecidos por ahora.</span>'}).catch(()=>{})}
+  api('titulos/'+id+'/similares').then(r=>{const e=$('simil');if(e)e.innerHTML=r.length?r.map(x=>tarjeta(x).replace('onclick="abrir(','onclick="abrir(')).join(''):'<span class="aviso">Sin parecidos por ahora.</span>'}).catch(()=>{})}
  catch(e){cerrar();toast(e.message)}}
 function dondeHtml(t){const d=t.donde;
  if(t.tipo==='libro'||t.tipo==='comic')return t.enlace?`<div class="lbl">Dónde leerlo</div><div class="plat"><a href="${esc(t.enlace)}" target="_blank" rel="noopener">📖 Ver en ${t.enlace.includes('openlibrary')?'Open Library':'Google Books'}</a></div>`:'';
@@ -200,8 +200,8 @@ function dondeHtml(t){const d=t.donde;
 function cerrar(){$('ov').classList.remove('on');document.body.style.overflow=''}
 function est(n){estrellas=n;[...$('st').children].forEach((b,i)=>b.classList.toggle('on',i<n))}
 function pedirLogin(){toast('Ingresá o creá tu cuenta primero');cerrar();ir('cuenta')}
-async function agregar(id){if(!getT())return pedirLogin();try{await post('lista_agregar',{contenido_id:id});enLista[id]=1;const b=$('bl');if(b){b.textContent='✓ En tu lista';b.classList.add('alt')}toast('Agregado a Mi Lista ✓')}catch(e){toast(e.message)}}
-async function resenar(id){if(!getT())return pedirLogin();try{await post('resena',{contenido_id:id,puntuacion:estrellas,comentario:$('com').value});toast('¡Reseña publicada! Suma al puntaje')}catch(e){toast(e.message)}}
+async function agregar(id){if(!getT())return pedirLogin();try{await post('lista',{contenido_id:id});enLista[id]=1;const b=$('bl');if(b){b.textContent='✓ En tu lista';b.classList.add('alt')}toast('Agregado a Mi Lista ✓')}catch(e){toast(e.message)}}
+async function resenar(id){if(!getT())return pedirLogin();try{await api('titulos/'+id+'/resena',{method:'PUT',body:{puntuacion:estrellas,comentario:$('com').value}});toast('¡Reseña publicada! Suma al puntaje')}catch(e){toast(e.message)}}
 /* lista */
 async function cargarLista(){if(!getT()){enLista={};return[]}const l=await api('lista');enLista={};l.forEach(t=>enLista[t.id]=1);return l}
 const ESTADOS=[['pendiente','Pendiente'],['en curso','En curso'],['terminado','Terminado']];
@@ -213,8 +213,8 @@ async function pintarLista(){$('seg').innerHTML=ESTADOS.map(([v,l])=>`<button cl
    ${t.resena?`<p>Tu reseña: <span style="color:var(--am)">${'★'.repeat(t.resena.puntuacion)}</span> ${esc(t.resena.comentario)}</p>`:''}
    <div style="display:flex;gap:6px;margin-top:6px"><select onchange="estado(${t.id},this.value)">${ESTADOS.map(([v,x])=>`<option value="${v}" ${v==t.estado?'selected':''}>${x}</option>`).join('')}</select><button class="ic" onclick="quitar(${t.id})">🗑</button></div></div></div>`).join(''):vacio('Nada por acá todavía. Agregá títulos desde Explorar.')}
  catch(e){$('mi').innerHTML=vacio(esc(e.message))}}
-async function estado(id,e){try{await post('lista_estado',{contenido_id:id,estado:e});segSel=e;toast('Movido a '+e);pintarLista()}catch(x){toast(x.message)}}
-async function quitar(id){try{await post('lista_quitar',{contenido_id:id});pintarLista()}catch(x){toast(x.message)}}
+async function estado(id,e){try{await api('lista/'+id,{method:'PATCH',body:{estado:e}});segSel=e;toast('Movido a '+e);pintarLista()}catch(x){toast(x.message)}}
+async function quitar(id){try{await api('lista/'+id,{method:'DELETE'});pintarLista()}catch(x){toast(x.message)}}
 /* tiempo */
 const TIEMPOS=[['30 min','⏱ 30 min'],['1 a 2 horas','🕐 1 a 2 horas'],['fin de semana','🏖 Fin de semana']];
 const NOTA={'30 min':'⏱ <b>Media hora por día:</b> las películas largas quedan afuera, pero las <b>series entran de a un capítulo por día</b>. Cada tarjeta te dice cuántos días te lleva terminarla.','1 a 2 horas':'🕐 Hasta 2 horas: películas, cómics cortos y series, con varios capítulos por día cuando entran.','fin de semana':'🏖 Un fin de semana largo: maratones, libros enteros y series completas.'};
@@ -222,9 +222,9 @@ function setTT(v){ttipo=v;recomendar()}
 function rapido(t){ttime=t;ir('tiempo')}
 async function recomendar(){$('nota_t').innerHTML=NOTA[ttime]||'';chips('ttime',TIEMPOS,ttime,'setTime');chips('ttipo',TIPOS,ttipo,'setTT');esqueleto('rec',6);
  const p=new URLSearchParams({tiempo:ttime,tipo:ttipo});if(!ttipo)p.delete('tipo');
- try{pintar('rec',await api('recomendar?'+p),'Nada entra en ese tiempo con ese formato. Probá con más tiempo.')}catch(e){$('rec').innerHTML=vacio(esc(e.message))}}
+ try{pintar('rec',await api('recomendaciones?'+p),'Nada entra en ese tiempo con ese formato. Probá con más tiempo.')}catch(e){$('rec').innerHTML=vacio(esc(e.message))}}
 function setTime(v){ttime=v;recomendar()}
-async function sorprender(){try{const t=await api('sorprendeme?tiempo='+encodeURIComponent(ttime));abrir(t.id)}catch(e){toast(e.message)}}
+async function sorprender(){try{const t=await api('recomendaciones/sorpresa?tiempo='+encodeURIComponent(ttime));abrir(t.id)}catch(e){toast(e.message)}}
 /* chat */
 const SUG=['Tengo 2 horas y quiero algo de suspenso','Algo para reírme esta noche','Un libro para el fin de semana','Una serie para maratonear','Algo para ver en pareja','Un cómic corto'];
 function chipsChat(a){$('sug').innerHTML=a.map(s=>`<button class="chip" onclick="enviar(this.textContent)">${esc(s)}</button>`).join('')}
@@ -232,19 +232,19 @@ chipsChat(SUG);
 function burbuja(h,c='ia'){const d=document.createElement('div');d.className='b '+c;d.innerHTML=h;$('chat').appendChild(d);$('chat').scrollTop=1e9;return d}
 async function enviar(txt){const m=(typeof txt==='string'?txt:$('msg').value).trim();if(!m||$('msg').dataset.busy)return;$('msg').value='';burbuja(esc(m),'yo');$('msg').dataset.busy=1;$('sug').style.opacity=.4;
  const w=burbuja('<span class="dots"><span></span><span></span><span></span></span>');
- try{const r=await post('chat',{mensaje:m,historial:hist.slice(-10)});hist.push({rol:'usuario',texto:m},{rol:'asistente',texto:r.texto||'',ids:r.sugerencias.map(t=>t.id)});
+ try{const r=await post('asistente/mensajes',{mensaje:m,historial:hist.slice(-10)});hist.push({rol:'usuario',texto:m},{rol:'asistente',texto:r.texto||'',ids:r.sugerencias.map(t=>t.id)});
   w.innerHTML=`${esc(r.texto||'')}${r.sugerencias.map(t=>`<div class="mini" onclick="abrir(${t.id})">${poster(t)}</div><div><h4>${esc(t.titulo)}</h4><p>${esc(t.motivo)}</p></div><span class="pt">${Math.round(t.puntaje)}</span></div>`).join('')}`;
   chipsChat(r.chips&&r.chips.length?r.chips:SUG)}
  catch(e){w.innerHTML=esc(e.message)+' <a href="#" style="color:#cfc9ff" onclick="enviar(\''+esc(m).replace(/'/g,'')+'\');return false">Reintentar</a>'}
  delete $('msg').dataset.busy;$('sug').style.opacity=1;$('chat').scrollTop=1e9;$('msg').focus()}
 function borrar(){hist=[];chipsChat(SUG);$('chat').innerHTML='<div class="b ia">Empezamos de nuevo. ¿Qué querés ver o leer hoy?</div>'}
 /* cuenta */
-async function registrar(){try{const r=await post('registro',{nombre:$('nom').value,correo:$('mail').value,contrasena:$('pw').value});if(r.token){setT(r.token);await sesion();toast('¡Bienvenido!')}else toast(r.mensaje)}catch(e){toast(e.message)}}
-async function entrar(){try{const r=await post('login',{correo:$('mail').value,contrasena:$('pw').value});setT(r.token);await sesion();toast('Sesión iniciada')}catch(e){toast(e.message)}}
-async function salir(){try{await post('logout',{})}catch{}setT(null);enLista={};await sesion()}
-async function guardarPref(){try{await post('preferencias',{generos:$('pref').value.split(',').map(s=>s.trim()).filter(Boolean)});toast('Preferencias guardadas')}catch(e){toast(e.message)}}
+async function registrar(){try{const r=await post('usuarios',{nombre:$('nom').value,correo:$('mail').value,contrasena:$('pw').value});if(r.token){setT(r.token);await sesion();toast('¡Bienvenido!')}else toast(r.mensaje)}catch(e){toast(e.message)}}
+async function entrar(){try{const r=await post('sesiones',{correo:$('mail').value,contrasena:$('pw').value});setT(r.token);await sesion();toast('Sesión iniciada')}catch(e){toast(e.message)}}
+async function salir(){try{await api('sesiones',{method:'DELETE'})}catch{}setT(null);enLista={};await sesion()}
+async function guardarPref(){try{await api('usuarios/me',{method:'PATCH',body:{generos:$('pref').value.split(',').map(s=>s.trim()).filter(Boolean)}});toast('Preferencias guardadas')}catch(e){toast(e.message)}}
 async function sesion(){const t=getT();$('form').style.display=t?'none':'';$('logueado').style.display=t?'':'none';$('av').textContent='Ingresar';
- if(t){try{const p=await api('perfil');$('quien').textContent='Hola, '+p.nombre+' 👋';$('av').textContent=p.nombre.split(' ')[0];$('pref').value=(p.generos_favoritos||[]).join(', ');await cargarLista()}catch{}}}
+ if(t){try{const p=await api('usuarios/me');$('quien').textContent='Hola, '+p.nombre+' 👋';$('av').textContent=p.nombre.split(' ')[0];$('pref').value=(p.generos_favoritos||[]).join(', ');await cargarLista()}catch{}}}
 api('estado').then(e=>{const c=e.apis.catalogo_en_vivo;if((e.apis.nota||'').includes('segundo plano')){const b=$('banner');b.style.display='';b.textContent='⏳ Todavía estamos cargando más títulos. Si buscás y no aparece algo, probá en unos segundos.'}$('estado').textContent=`Cuentas: ${e.base?'activas':'modo demo'} · IA: ${e.ia}${c?` · En vivo: ${Object.values(c).reduce((a,b)=>a+b,0)} títulos`:''}`}).catch(()=>{});
 ir('explorar');chips('ftipo',TIPOS,'','setTipo');cargarGeneros().then(()=>0);cargarPlat();sesion().then(explorar);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')cerrar()});
