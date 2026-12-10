@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  calidad:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Instalar herramientas
+        run: pip install ruff pytest
+      - name: Estilo (ruff)
+        run: ruff check .
+      - name: Pruebas (sin red)
+        run: BUEN_RATO_OFFLINE=1 python -m pytest -q tests
+      - name: Sintaxis del frontend
+        run: |
+          node -e "const h=require('fs').readFileSync('public/index.html','utf8');require('fs').writeFileSync('/tmp/app.js',h.match(/<script>([\s\S]*)<\/script>/)[1])"
+          node --check /tmp/app.js
+      - name: Mensajes de commit (Conventional Commits)
+        if: github.event_name == 'pull_request'
+        run: |
+          for c in $(git rev-list ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}); do
+            git log -1 --format=%B $c | python scripts/revisar_commit.py
+          done

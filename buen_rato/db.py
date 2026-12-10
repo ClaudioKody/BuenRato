@@ -1,7 +1,11 @@
 """Cliente minimo de Supabase (Auth + PostgREST) con la biblioteca estandar.
 Se usa SOLO la clave anonima: la seguridad la imponen las politicas RLS del esquema SQL,
 con el token (JWT) de cada usuario."""
-import json, os, urllib.error, urllib.parse, urllib.request
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
 
 
 class ErrorDB(Exception):
@@ -19,7 +23,7 @@ def _http(metodo, url, cuerpo, headers, timeout=15):
         try: d = json.loads(e.read() or b"{}")
         except ValueError: d = {}
         raise ErrorDB(e.code, d.get("msg") or d.get("message") or d.get("error_description") or "Error de base de datos",
-                      d.get("error_code") or d.get("code"))
+                      d.get("error_code") or d.get("code")) from e
 
 
 def configurada():

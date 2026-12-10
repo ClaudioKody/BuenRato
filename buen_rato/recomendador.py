@@ -1,5 +1,6 @@
 """Recomendador (historia 4) y Asistente_IA (historia 5). Cohesion: el asistente delega."""
-import random, re
+import random
+import re
 from dataclasses import dataclass, field
 from .contenido import norm
 
