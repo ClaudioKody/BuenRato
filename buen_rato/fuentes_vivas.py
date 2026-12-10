@@ -1,6 +1,9 @@
 """Catalogo en vivo: TMDB (peliculas y series) y Open Library (libros y comics).
 Los ids son ESTABLES (offset + id de la fuente) porque Mi Lista y las resenas los guardan en la base."""
-import os, time, urllib.parse, zlib
+import os
+import time
+import urllib.parse
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from .contenido import norm, Pelicula, Serie, Libro, Comic
 from .puntajes import Puntaje_externo
