@@ -6,7 +6,7 @@ from urllib.parse import parse_qs
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
-from buen_rato import servicio
+from buen_rato import rest, servicio
 from buen_rato.db import ErrorDB
 from buen_rato.usuario import ESTADOS, Resena, ErrorBuenRato
 import re
@@ -220,31 +220,45 @@ def _estatico(path, start_response):
     with open(f, "rb") as fh: return [fh.read()]
 
 
+def _leer_cuerpo(environ):
+    try:
+        n = int(environ.get("CONTENT_LENGTH") or 0)
+        return json.loads(environ["wsgi.input"].read(min(n, 20000)) or b"{}")
+    except (ValueError, KeyError):
+        return {}
+
+
+ESTADOS_HTTP = {200: "200 OK", 201: "201 Created", 204: "204 No Content", 400: "400 Bad Request", 401: "401 Unauthorized",
+                403: "403 Forbidden", 404: "404 Not Found", 405: "405 Method Not Allowed", 422: "422 Unprocessable Entity",
+                429: "429 Too Many Requests", 500: "500 Internal Server Error", 502: "502 Bad Gateway", 503: "503 Service Unavailable"}
+
+
 def app(environ, start_response):
     """Aplicacion WSGI (formato que Vercel detecta). Solo biblioteca estandar."""
-    if not environ.get("PATH_INFO", "").startswith("/api"):
-        return _estatico(environ.get("PATH_INFO", ""), start_response)
+    path = environ.get("PATH_INFO", "")
+    if not path.startswith("/api"):
+        return _estatico(path, start_response)
     metodo = environ.get("REQUEST_METHOD", "GET")
     q = {k: v[0] for k, v in parse_qs(environ.get("QUERY_STRING", "")).items()}
-    ruta = q.get("accion") or environ.get("PATH_INFO", "").rstrip("/").split("/")[-1]
-    cuerpo = {}
-    if metodo == "POST":
-        try:
-            n = int(environ.get("CONTENT_LENGTH") or 0)
-            cuerpo = json.loads(environ["wsgi.input"].read(min(n, 20000)) or b"{}")
-        except (ValueError, KeyError):
-            cuerpo = {}
+    partes = [p for p in path.split("/")[2:] if p]
+    cuerpo = _leer_cuerpo(environ) if metodo in ("POST", "PUT", "PATCH", "DELETE") else {}
     auth = environ.get("HTTP_AUTHORIZATION", "")
-    try:
-        codigo, datos = despachar(metodo, ruta, q, cuerpo, auth[7:] if auth.startswith("Bearer ") else None)
-    except Exception:                       # nunca mostrar detalles internos al navegador
-        _log("error interno en", ruta, traceback.format_exc())
-        codigo, datos = 500, {"error": "Error interno"}
-    cuerpo_resp = json.dumps(datos, ensure_ascii=False).encode()
+    token = auth[7:] if auth.startswith("Bearer ") else None
+    ruta, exito = q.get("accion") or (partes[-1] if partes else ""), 200      # rutas antiguas: /api/<operacion>
+    t = rest.traducir(metodo, partes, q, cuerpo)
+    if isinstance(t, tuple):
+        codigo, datos = t
+    else:
+        if t:
+            ruta, q, cuerpo, metodo, exito = t.ruta, t.q, t.cuerpo, t.metodo, t.exito
+        try:
+            codigo, datos = despachar(metodo, ruta, q, cuerpo, token)
+        except Exception:                   # nunca mostrar detalles internos al navegador
+            _log("error interno en", ruta, traceback.format_exc())
+            codigo, datos = 500, {"error": "Error interno"}
+        if codigo == 200: codigo = exito
     cache = "s-maxage=300, stale-while-revalidate" if (metodo == "GET" and ruta in ("catalogo", "top", "titulo")) else "no-store"
-    estados = {200: "200 OK", 403: "403 Forbidden", 422: "422 Unprocessable Entity", 429: "429 Too Many Requests", 400: "400 Bad Request", 401: "401 Unauthorized", 404: "404 Not Found",
-               405: "405 Method Not Allowed", 500: "500 Internal Server Error", 502: "502 Bad Gateway", 503: "503 Service Unavailable"}
-    start_response(estados.get(codigo, f"{codigo} Error"),
-                   [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", cache),
-                    ("Content-Length", str(len(cuerpo_resp)))])
+    cuerpo_resp = b"" if codigo == 204 else json.dumps(datos, ensure_ascii=False).encode()
+    cabeceras = [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", cache), ("Content-Length", str(len(cuerpo_resp)))]
+    start_response(ESTADOS_HTTP.get(codigo, f"{codigo} Error"), cabeceras)
     return [cuerpo_resp]

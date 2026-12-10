@@ -1,7 +1,7 @@
 # 😊 Buen Rato
 
 [![CI](https://github.com/ClaudioKody/BuenRato/actions/workflows/ci.yml/badge.svg)](https://github.com/ClaudioKody/BuenRato/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.12-blue) ![Tests](https://img.shields.io/badge/tests-44%20passing-brightgreen) ![Deploy](https://img.shields.io/badge/deploy-Vercel-black) ![Commits](https://img.shields.io/badge/commits-conventional-yellow)
+![Python](https://img.shields.io/badge/python-3.12-blue) ![Tests](https://img.shields.io/badge/tests-51%20passing-brightgreen) ![Deploy](https://img.shields.io/badge/deploy-Vercel-black) ![Commits](https://img.shields.io/badge/commits-conventional-yellow)
 
 **Guía de películas, series, libros y cómics según el tiempo libre que tengas.**
 Unifica los puntajes de varias fuentes en un único *Puntaje Buen Rato* (0–100), recomienda por tiempo disponible
@@ -47,7 +47,7 @@ buenrato/
 │   └── servicio.py       #   orquesta catálogo, caché y recuperación por id
 ├── public/               # frontend (HTML + JS sin framework), favicon, manifest
 ├── supabase/             # schema.sql con tablas y políticas RLS
-├── tests/                # 44 pruebas, todas sin internet
+├── tests/                # 51 pruebas, todas sin internet
 ├── scripts/              # revisar_commit.py, instalar_hooks.sh
 ├── docs/                 # arquitectura y prompts
 └── .github/workflows/    # CI (ruff + pruebas + sintaxis JS + commits)

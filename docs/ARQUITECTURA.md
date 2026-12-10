@@ -13,22 +13,33 @@ Regla de dependencias: la presentación solo conoce la API; la API solo conoce e
 
 ## API REST
 Todas las rutas cuelgan de `/api/` y devuelven JSON. Los errores usan un código HTTP y `{"error": "mensaje"}`.
+Las URLs nombran **recursos** (sustantivos) y el **verbo HTTP** dice la acción. La traducción está en `buen_rato/rest.py`.
 
-| Método | Ruta | Qué hace | Historia |
-|---|---|---|---|
-| GET | `/catalogo?q&tipo&genero&plataforma&orden&desde&limite` | Busca, filtra, ordena y pagina | H2 |
-| GET | `/titulo?id&t` | Ficha con puntaje por fuente y dónde verlo | H2 |
-| GET | `/top?tipo` · `/inicio` · `/similares?id` | Top 10, estantes y parecidos | H2 |
-| GET | `/generos` · `/plataformas` | Opciones de filtro | H2 |
-| GET | `/recomendar?tiempo` · `/sorprendeme` | Recomendación por tiempo libre | H4 |
-| POST | `/chat` | Asistente de IA | H5 |
-| POST | `/registro` · `/login` · `/logout` | Cuenta | H1 |
-| GET/POST | `/perfil` · `/preferencias` | Datos y gustos | H1 |
-| GET/POST | `/lista` · `/lista_agregar` · `/lista_estado` · `/lista_quitar` | Mi Lista (ABM) | H3 |
-| POST | `/resena` · `/resena_eliminar` | Reseñas (ABM) | H3 |
-| GET | `/estado` · `/diagnostico` | Salud de las APIs y la base (sin mostrar claves) | – |
+| Verbo | Ruta | Qué hace | Éxito | Historia |
+|---|---|---|---|---|
+| GET | `/titulos?q&tipo&genero&plataforma&orden&desde&limite` | Busca, filtra, ordena y pagina | 200 | H2 |
+| GET | `/titulos/{id}` | Ficha con puntaje por fuente y dónde verlo | 200 | H2 |
+| GET | `/titulos/{id}/similares` | Títulos parecidos | 200 | H2 |
+| PUT | `/titulos/{id}/resena` | Crear o editar mi reseña | 200 | H3 |
+| DELETE | `/titulos/{id}/resena` | Eliminar mi reseña | 204 | H3 |
+| GET | `/lista` | Mi Lista | 200 | H3 |
+| POST | `/lista` `{contenido_id}` | Agregar a Mi Lista | 201 | H3 |
+| PATCH | `/lista/{id}` `{estado}` | Cambiar el estado | 200 | H3 |
+| DELETE | `/lista/{id}` | Quitar de Mi Lista | 204 | H3 |
+| POST | `/usuarios` | Registrarse | 201 | H1 |
+| GET / PATCH | `/usuarios/me` | Ver perfil / guardar preferencias | 200 | H1 |
+| POST / DELETE | `/sesiones` | Iniciar / cerrar sesión | 201 / 204 | H1 |
+| GET | `/recomendaciones?tiempo&tipo&genero` | Recomendación por tiempo libre | 200 | H4 |
+| GET | `/recomendaciones/sorpresa` | «Sorprendeme» | 200 | H4 |
+| POST | `/asistente/mensajes` | Conversar con la IA | 201 | H5 |
+| GET | `/inicio` · `/generos` · `/plataformas` · `/estado` · `/diagnostico` | Estantes, filtros y salud del sistema | 200 | – |
 
-Principios REST aplicados: URLs que nombran recursos, verbos HTTP con sentido (GET lee, POST modifica), respuestas sin estado (el token viaja en cada pedido), códigos HTTP (200, 400, 401, 404, 429, 503) y caché en los GET públicos.
+Principios REST aplicados:
+- **Recursos y verbos**: `DELETE /lista/42` en lugar de `POST /lista_quitar`.
+- **Sin estado**: el token viaja en cada pedido (`Authorization: Bearer ...`).
+- **Códigos HTTP con significado**: 200 éxito, 201 creado, 204 sin contenido, 400 pedido inválido, 401 sin sesión, 404 no existe, 405 verbo no permitido (la respuesta indica cuáles sí), 429, 500.
+- **Caché** en los GET públicos.
+- Las rutas antiguas (`/catalogo`, `/lista_quitar`…) siguen funcionando como alias para no romper clientes viejos.
 
 ## Flujo de un pedido
 ```mermaid
@@ -37,7 +48,7 @@ sequenceDiagram
   participant A as index.py
   participant S as servicio.py
   participant F as TMDB / OL / GB
-  N->>A: GET /api/titulo?id=1200081632&t=Dune
+  N->>A: GET /api/titulos/1200081632?t=Dune
   A->>S: resolver(id, titulo)
   alt está en el catálogo de esta instancia
     S-->>A: Contenido
