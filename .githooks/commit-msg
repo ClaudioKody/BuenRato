@@ -1,0 +1,3 @@
+#!/bin/sh
+# Rechaza el commit si el mensaje no cumple Conventional Commits.
+exec python3 scripts/revisar_commit.py "$1"
