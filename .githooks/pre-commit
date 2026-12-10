@@ -1,0 +1,7 @@
+#!/bin/sh
+# Antes de cada commit: estilo (ruff) y pruebas. Si algo falla, el commit no se hace.
+set -e
+echo "→ Revisando estilo (ruff)..."
+ruff check . || { echo "✗ Corregí los errores de estilo (ruff check . --fix)"; exit 1; }
+echo "→ Corriendo pruebas..."
+BUEN_RATO_OFFLINE=1 python3 -m pytest -q tests || { echo "✗ Hay pruebas que fallan"; exit 1; }

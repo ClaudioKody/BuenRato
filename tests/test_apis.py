@@ -1,5 +1,6 @@
 import os; os.environ["BUEN_RATO_OFFLINE"] = "1"
-import json, unittest
+import json
+import unittest
 from buen_rato import apis
 from buen_rato.catalogo import catalogo_demo
 from buen_rato.recomendador import Recomendador, Asistente_IA

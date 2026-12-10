@@ -1,5 +1,7 @@
 import os; os.environ["BUEN_RATO_OFFLINE"] = "1"
-import os, sys, unittest
+import os
+import sys
+import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from buen_rato import apis
 from buen_rato.catalogo import catalogo_demo
@@ -81,7 +83,7 @@ class PruebasEnVivo(unittest.TestCase):
         self.assertEqual(m.ids_externos["OMDb"], "tt0133093"); self.assertTrue(m.poster.endswith("/m.jpg"))
         self.assertAlmostEqual(m.puntaje_unificado, 82.0)
         libros = v.cargar_openlibrary(self.get)
-        self.assertTrue(libros and all(80 < l.puntaje_unificado < 90 for l in libros))   # solo con puntaje
+        self.assertTrue(libros and all(80 < x.puntaje_unificado < 90 for x in libros))   # solo con puntaje
         self.assertTrue(libros[0].id_contenido >= 1_200_000_000)
         self.assertEqual(v.detalle_por_id(self.get, 1_000_000_603).titulo, "Matrix")   # recuperar por id estable
 
@@ -222,7 +224,7 @@ class PruebasResolver(unittest.TestCase):
         return {}
 
     def test_recupera_cada_formato(self):
-        from buen_rato import apis, fuentes_vivas as v
+        from buen_rato import apis
         apis.http_get = self._get
         lib = index.servicio.resolver(1_200_000_000 + 45883)
         self.assertEqual((lib.titulo, lib.tipo), ("Dune", "libro"))

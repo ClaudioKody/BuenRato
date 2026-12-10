@@ -41,3 +41,4 @@ Seguridad: la API usa solo la clave anónima y reenvía el token de cada usuario
 ## Limitaciones conocidas (próximos pasos)
 - Libros y cómics usan datos de ejemplo; `FuenteOpenLibrary`, `FuenteGoogleBooks` y `FuenteAniList` ya están en `apis.py` pero falta cargar los identificadores de cada título.
 - Licencias: TMDB y OMDb son gratis solo para uso no comercial; TMDB exige logo y aviso de atribución.
+x
