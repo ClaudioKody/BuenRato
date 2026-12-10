@@ -1,5 +1,9 @@
 # Cambios
 
+## [Sin publicar]
+### Cambiado
+- API REST con recursos, verbos (GET, POST, PUT, PATCH, DELETE) y códigos 201/204/405; las rutas antiguas quedan como alias.
+
 ## [1.1.0] – 2026-12
 ### Agregado
 - Catálogo de hasta 1530 títulos y filtro por plataforma (dónde verlo, vía TMDB/JustWatch).
