@@ -75,6 +75,11 @@ Para fuentes con pocos votos: `valor' = (n·valor + 15·70) / (n + 15)`, así un
 - **DOM virtual**: una copia liviana en memoria que usan librerías como React. Al cambiar el estado, se compara la copia nueva con la anterior (*diffing*) y solo se aplican al DOM real las diferencias.
 - **En Buen Rato** se usa DOM directo con plantillas de texto: es simple y suficiente para esta escala. Con interfaces muy dinámicas, con mucho estado compartido, un framework con DOM virtual evitaría repintar de más.
 
+## Tema y accesibilidad
+- **Tema:** variables CSS en `:root` (oscuro), `[data-tema="claro"]` y `prefers-color-scheme` para el modo automático; la elección se guarda en `localStorage`.
+- **Contraste:** `tests/test_accesibilidad.py` calcula la razón de contraste WCAG de los pares de variables (texto ≥ 4,5:1; controles ≥ 3:1) en ambos temas.
+- **Lector de pantalla y teclado:** tarjetas como `role="button"` con etiqueta completa, ficha `role="dialog"` con foco atrapado y fondo `inert`, regiones `aria-live` para avisos y chat, botones con `aria-pressed`, foco visible y `prefers-reduced-motion`.
+
 ## Seguridad
 - Las claves viven solo en variables de entorno de Vercel; nunca en el código ni en el navegador.
 - El servidor usa la clave pública de Supabase y reenvía el token del usuario: las políticas RLS impiden leer o modificar datos ajenos.
