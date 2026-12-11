@@ -1,6 +1,9 @@
 # Cambios
 
 ## [Sin publicar]
+### Agregado
+- Modo claro, oscuro y automático (botón en el encabezado, se recuerda en el dispositivo).
+- Accesibilidad: contraste WCAG AA verificado por tests, navegación por teclado, lector de pantalla (roles, etiquetas, ficha como diálogo con foco atrapado, avisos en vivo), enlace "Saltar al contenido" y respeto de "reducir movimiento".
 ### Cambiado
 - API REST con recursos, verbos (GET, POST, PUT, PATCH, DELETE) y códigos 201/204/405; las rutas antiguas quedan como alias.
 
