@@ -214,9 +214,9 @@ def _estatico(path, start_response):
     if path == "/favicon.ico": path = "/favicon.svg"
     f = os.path.normpath(os.path.join(carpeta, "index.html" if path in ("", "/") else path.lstrip("/")))
     if not f.startswith(carpeta) or not os.path.isfile(f):
-        start_response("404 Not Found", [("Content-Type", "text/plain; charset=utf-8")]); return [b"No encontrado"]
+        start_response("404 Not Found", [("Content-Type", "text/plain; charset=utf-8"), *SEGURIDAD]); return [b"No encontrado"]
     tipo = {".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}.get(os.path.splitext(f)[1]) or mimetypes.guess_type(f)[0] or "application/octet-stream"
-    start_response("200 OK", [("Content-Type", tipo), ("Cache-Control", "public, max-age=86400" if not f.endswith(".html") else "no-cache")])
+    start_response("200 OK", [("Content-Type", tipo), ("Cache-Control", "public, max-age=86400" if not f.endswith(".html") else "no-cache"), *SEGURIDAD])
     with open(f, "rb") as fh: return [fh.read()]
 
 
@@ -227,6 +227,9 @@ def _leer_cuerpo(environ):
     except (ValueError, KeyError):
         return {}
 
+
+SEGURIDAD = [("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "strict-origin-when-cross-origin"),
+             ("Permissions-Policy", "camera=(), microphone=(), geolocation=()")]
 
 ESTADOS_HTTP = {200: "200 OK", 201: "201 Created", 204: "204 No Content", 400: "400 Bad Request", 401: "401 Unauthorized",
                 403: "403 Forbidden", 404: "404 Not Found", 405: "405 Method Not Allowed", 422: "422 Unprocessable Entity",
@@ -259,6 +262,6 @@ def app(environ, start_response):
         if codigo == 200: codigo = exito
     cache = "s-maxage=300, stale-while-revalidate" if (metodo == "GET" and ruta in ("catalogo", "top", "titulo")) else "no-store"
     cuerpo_resp = b"" if codigo == 204 else json.dumps(datos, ensure_ascii=False).encode()
-    cabeceras = [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", cache), ("Content-Length", str(len(cuerpo_resp)))]
+    cabeceras = [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", cache), ("Content-Length", str(len(cuerpo_resp))), *SEGURIDAD]
     start_response(ESTADOS_HTTP.get(codigo, f"{codigo} Error"), cabeceras)
     return [cuerpo_resp]
