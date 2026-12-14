@@ -3,8 +3,8 @@ from buen_rato.usuario import Usuario
 from buen_rato.recomendador import Recomendador, Asistente_IA
 
 cat = catalogo_demo()
-u = Usuario.registrarse(1, "Claudio", "claudio@mail.com", "secreta1")
-u.iniciar_sesion("claudio@mail.com", "secreta1")
+u = Usuario.registrarse(1, "Claudio", "demo@example.com", "clave-demo-123")
+u.iniciar_sesion("demo@example.com", "clave-demo-123")
 u.elegir_preferencias(["suspenso", "ciencia ficcion"], ["pelicula", "libro"])
 
 print("== Top 10 peliculas ==")

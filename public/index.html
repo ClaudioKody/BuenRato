@@ -148,7 +148,7 @@ main:focus,h2:focus,.sheet:focus{outline:0}
    <div style="display:flex;gap:8px;margin-top:8px"><button class="btn" style="flex:1" onclick="guardarPref()">Guardar</button><button class="btn alt" style="flex:1" onclick="salir()">Cerrar sesión</button></div></div>
   <div class="aviso" id="estado" role="status"></div></div></section>
 </main>
-<footer role="contentinfo">Puntajes: TMDB, IMDb (OMDb), Open Library y la comunidad de Buen Rato. Disponibilidad en plataformas: JustWatch.<br>This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
+<footer role="contentinfo">Puntajes: TMDB, IMDb (OMDb), Open Library y la comunidad de Buen Rato. Disponibilidad en plataformas: JustWatch.<br>This product uses the TMDB API but is not endorsed or certified by TMDB.<br>Privacidad: si creás una cuenta guardamos tu nombre, correo, lista y reseñas en Supabase; la contraseña no es visible para nadie. No usamos publicidad ni vendemos datos.</footer>
 <nav id="nav" aria-label="Secciones"></nav>
 <div class="ov" id="ov" onclick="if(event.target===this)cerrar()"><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Ficha del título" aria-labelledby="ft" tabindex="-1"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
@@ -254,12 +254,13 @@ const SUG=['Tengo 2 horas y quiero algo de suspenso','Algo para reírme esta noc
 function chipsChat(a){$('sug').innerHTML=a.map(s=>`<button class="chip" onclick="enviar(this.textContent)">${esc(s)}</button>`).join('')}
 chipsChat(SUG);
 function burbuja(h,c='ia'){const d=document.createElement('div');d.className='b '+c;d.innerHTML=h;$('chat').appendChild(d);$('chat').scrollTop=1e9;return d}
-async function enviar(txt){const m=(typeof txt==='string'?txt:$('msg').value).trim();if(!m||$('msg').dataset.busy)return;$('msg').value='';burbuja(esc(m),'yo');$('msg').dataset.busy=1;$('sug').style.opacity=.4;
+let ULTIMO='';
+async function enviar(txt){const m=(typeof txt==='string'?txt:$('msg').value).trim();if(!m||$('msg').dataset.busy)return;ULTIMO=m;$('msg').value='';burbuja(esc(m),'yo');$('msg').dataset.busy=1;$('sug').style.opacity=.4;
  const w=burbuja('<span class="dots" aria-hidden="true"><span></span><span></span><span></span></span><span class="sr">El asistente está escribiendo…</span>');
  try{const r=await post('asistente/mensajes',{mensaje:m,historial:hist.slice(-10)});hist.push({rol:'usuario',texto:m},{rol:'asistente',texto:r.texto||'',ids:r.sugerencias.map(t=>t.id)});
   w.innerHTML=`${esc(r.texto||'')}${r.sugerencias.map(t=>`<div class="mini" role="button" tabindex="0" aria-label="${esc(t.titulo)}: ${esc(t.motivo)}. Puntaje ${Math.round(t.puntaje)} de 100. Abrir ficha" onclick="abrir(${t.id})">${poster(t)}</div><div><h4>${esc(t.titulo)}</h4><p>${esc(t.motivo)}</p></div><span class="pt" aria-hidden="true">${Math.round(t.puntaje)}</span></div>`).join('')}`;
   chipsChat(r.chips&&r.chips.length?r.chips:SUG)}
- catch(e){w.innerHTML=esc(e.message)+' <a href="#" onclick="enviar(\''+esc(m).replace(/'/g,'')+'\');return false">Reintentar</a>'}
+ catch(e){w.innerHTML=esc(e.message)+' <a href="#" onclick="enviar(ULTIMO);return false">Reintentar</a>'}
  delete $('msg').dataset.busy;$('sug').style.opacity=1;$('chat').scrollTop=1e9;$('msg').focus()}
 function borrar(){hist=[];chipsChat(SUG);$('chat').innerHTML='<div class="b ia">Empezamos de nuevo. ¿Qué querés ver o leer hoy?</div>'}
 /* cuenta */

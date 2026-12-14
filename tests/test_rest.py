@@ -86,3 +86,36 @@ class PruebasHTTP(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PruebasSeguridad(unittest.TestCase):
+    ESPERADAS = ("X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Permissions-Policy")
+
+    def test_cabeceras_en_la_api(self):
+        _, _, cab = llamar("GET", "/api/titulos?limite=1")
+        for h in self.ESPERADAS:
+            self.assertIn(h, cab)
+
+    def test_cabeceras_en_la_pagina(self):
+        env = {"REQUEST_METHOD": "GET", "PATH_INFO": "/", "QUERY_STRING": "", "wsgi.input": io.BytesIO(b"")}
+        salida = {}
+        b"".join(index.app(env, lambda e, c: salida.update(cab=dict(c))))
+        for h in self.ESPERADAS:
+            self.assertIn(h, salida["cab"])
+
+    def test_el_reintento_no_arma_javascript_con_texto_del_usuario(self):
+        html = open(os.path.join(os.path.dirname(__file__), "..", "public", "index.html"), encoding="utf-8").read()
+        self.assertNotIn("enviar(\\''+esc(m)", html)
+        self.assertIn("enviar(ULTIMO)", html)
+
+    def test_no_hay_claves_en_el_codigo(self):
+        import re
+        raiz = os.path.join(os.path.dirname(__file__), "..")
+        patron = re.compile(r"AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}")
+        for carpeta, _, archivos in os.walk(raiz):
+            if ".git" in carpeta.split(os.sep) or "__pycache__" in carpeta:
+                continue
+            for a in archivos:
+                if a.endswith((".py", ".html", ".md", ".sql", ".toml", ".yml", ".example", ".json", ".webmanifest")):
+                    with open(os.path.join(carpeta, a), encoding="utf-8", errors="ignore") as f:
+                        self.assertIsNone(patron.search(f.read()), f"posible clave en {a}")
